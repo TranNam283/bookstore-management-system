@@ -21,6 +21,10 @@ import useGetAuthors1 from "../../../hooks/admin/useGetAuthors1";
 import useGetPublishers1 from "../../../hooks/admin/useGetPublishers1";
 import type { Book as BookType, SearchCondition, SearchField } from "../../../types/type";
 import { formatMoney, formatNumber } from "../../../utils/format";
+import axios from "axios";
+import Swal from "sweetalert2";
+import { adminAuthHeader } from "../../../utils/adminAuth";
+import { downloadReport } from "../../../utils/download";
 
 function Book() {
   const array = [
@@ -149,6 +153,31 @@ function Book() {
     }
   };
 
+  // Thêm hàng loạt sách từ file Excel (.xls / .xlsx) theo file mẫu
+  const importExcel = async (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/book/import-excel`, fd, {
+        headers: adminAuthHeader(),
+      });
+      const created: { row: number; title: string }[] = res.data.created ?? [];
+      const errors: { row: number; message: string }[] = res.data.errors ?? [];
+      mutate();
+      await Swal.fire({
+        title: `Đã thêm ${created.length} sách`,
+        icon: errors.length ? "warning" : "success",
+        html: errors.length
+          ? `<div style="text-align:left;font-size:13px">${errors.length} dòng lỗi:<br>${errors
+              .map((e) => `Dòng ${e.row}: ${e.message.replace(/[<>&]/g, "")}`)
+              .join("<br>")}</div>`
+          : undefined,
+      });
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Không đọc được file Excel");
+    }
+  };
+
   const th = (field: string, label: string, className = "") => (
     <SortableTh
       field={field}
@@ -169,6 +198,33 @@ function Book() {
         </h2>
         <div className="flex items-center gap-2">
           <InputSearch />
+          <button
+            type="button"
+            onClick={() => downloadReport("/api/report/books/excel").catch(() => toast.error("Không xuất được file Excel"))}
+            className="border border-gray-300 bg-white px-3 py-[5px] text-[13px] hover:bg-gray-50"
+          >
+            Xuất Excel
+          </button>
+          <label className="cursor-pointer border border-gray-300 bg-white px-3 py-[5px] text-[13px] hover:bg-gray-50" title="Thêm hàng loạt sách từ file .xls / .xlsx">
+            Nhập từ Excel
+            <input
+              type="file"
+              accept=".xls,.xlsx"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importExcel(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => downloadReport("/api/report/template/books").catch(() => toast.error("Không tải được file mẫu"))}
+            className="text-[12.5px] text-blue-700 hover:underline"
+          >
+            File mẫu
+          </button>
           <Link
             to={"/admin/add-book"}
             className="bg-[#C62028] text-white text-[13px] font-medium !flex px-3 py-[5px] items-center gap-1"

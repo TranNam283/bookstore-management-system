@@ -16,6 +16,9 @@ import toast from "react-hot-toast";
 import useAddOrder from "../../../hooks/client/useAddOrder";
 import usePaymentMomo from "../../../hooks/client/usePaymentMomo";
 import { validatePhone } from "../../../utils/validatePhone";
+import axios from "axios";
+import VoucherBox from "./VoucherBox";
+import type { OrderQuote } from "../../../types/type";
 
 function CheckoutForm() {
   const navigate = useNavigate();
@@ -40,6 +43,11 @@ function CheckoutForm() {
   });
   const [paymethod, setPaymethod] = useState<string>("");
   const [isOrderPlaced, setIsOrderPlaced] = useState<boolean>(false);
+  // voucher: mã đã áp + báo giá từ server (server tự tính lại, không tin giá phía client)
+  const [voucherCode, setVoucherCode] = useState<string | null>(null);
+  const [quote, setQuote] = useState<OrderQuote | null>(null);
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
 
   // lấy những sản phẩm không đủ số lượng mua (số lượng mua > số lượng tồn kho)
   const outOfStockItems = useMemo(() => {
@@ -82,6 +90,47 @@ function CheckoutForm() {
     );
   }, [cart?.items]);
 
+  const cartKey = (cart?.items ?? []).map((i) => `${i.bookId}:${i.quantity}`).join(",");
+
+  const applyVoucher = useCallback(
+    async (code: string) => {
+      if (!cart?.items.length) return;
+      setApplying(true);
+      try {
+        const res = await axios.post<OrderQuote>(`${import.meta.env.VITE_BACKEND_URL}/api/voucher/apply`, {
+          code,
+          userId: user?.id,
+          items: cart.items.map((i) => ({ bookId: i.bookId, quantity: i.quantity })),
+        });
+        if (res.data.voucherError) {
+          setVoucherError(res.data.voucherError);
+          setVoucherCode(null);
+          setQuote(null);
+        } else {
+          setVoucherError(null);
+          setVoucherCode(res.data.voucherCode ?? code);
+          setQuote(res.data);
+          toast.success(`Đã áp dụng mã ${res.data.voucherCode ?? code}`);
+        }
+      } catch (err: any) {
+        setVoucherError(err?.response?.data?.message || "Không kiểm tra được mã giảm giá");
+      } finally {
+        setApplying(false);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [cartKey, user?.id],
+  );
+
+  // giỏ hàng đổi -> tính lại giảm giá của mã đang áp
+  useEffect(() => {
+    if (voucherCode && !isOrderPlaced) applyVoucher(voucherCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartKey]);
+
+  const voucherDiscount = quote?.voucherDiscount ?? 0;
+  const finalTotal = Math.max(0, totalPrice - voucherDiscount);
+
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
       const { name, value } = e.target;
@@ -112,7 +161,7 @@ function CheckoutForm() {
       return;
     }
 
-    if (totalPrice < 10000 && paymethod === "momo") {
+    if (finalTotal < 10000 && paymethod === "momo") {
       toast.error(
         "Tổng giá trị đơn hàng của bạn dưới 10.000đ, nên bạn chỉ có thể chọn hình thức thanh toán khi nhận hàng"
       );
@@ -150,6 +199,7 @@ function CheckoutForm() {
           ward: data.ward,
           paymethod: paymethod,
           items: items!,
+          voucherCode,
         });
 
         setIsOrderPlaced(true);
@@ -157,7 +207,7 @@ function CheckoutForm() {
 
         mutateCart({ items: [] }, false);
       } catch (err: any) {
-        toast.error(err?.response?.data?.msg);
+        toast.error(err?.response?.data?.message || err?.response?.data?.msg || "Đặt hàng thất bại");
       }
     } else if (paymethod === "momo") {
       try {
@@ -169,6 +219,7 @@ function CheckoutForm() {
           ward: data.ward,
           paymethod: paymethod,
           items: items!,
+          voucherCode,
         });
 
         setIsOrderPlaced(true);
@@ -239,9 +290,34 @@ function CheckoutForm() {
                 <h5>Miễn phí</h5>
               </div>
 
+              <VoucherBox
+                userId={user?.id}
+                appliedCode={voucherCode}
+                applying={applying}
+                error={voucherError}
+                onApply={applyVoucher}
+                onRemove={() => {
+                  setVoucherCode(null);
+                  setQuote(null);
+                  setVoucherError(null);
+                }}
+              />
+
+              <div className="flex items-center justify-between font-medium">
+                <h5>Tạm tính (đã gồm khuyến mãi sản phẩm):</h5>
+                <h5>{totalPrice.toLocaleString("vi-VN")}₫</h5>
+              </div>
+
+              {voucherCode && (
+                <div className="flex items-center justify-between font-medium text-[#C62028]">
+                  <h5>Giảm voucher {voucherCode}:</h5>
+                  <h5>-{voucherDiscount.toLocaleString("vi-VN")}₫</h5>
+                </div>
+              )}
+
               <div className="flex items-center justify-between font-semibold">
                 <h5>Tổng cộng:</h5>
-                <h5>{totalPrice.toLocaleString("vi-VN")}₫</h5>
+                <h5>{finalTotal.toLocaleString("vi-VN")}₫</h5>
               </div>
             </div>
           </div>

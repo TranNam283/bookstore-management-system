@@ -11,7 +11,7 @@ export function printInvoice(order: Order) {
     .map(
       (item, i) => `<tr>
         <td class="c">${i + 1}</td>
-        <td>${esc(item.title)}</td>
+        <td>${esc(item.title)}${item.promotionName ? `<br><small>KM: ${esc(item.promotionName)}</small>` : ""}</td>
         <td class="r">${item.quantity}</td>
         <td class="r">${money(item.price)}</td>
         <td class="r">${money(item.discount)}</td>
@@ -62,7 +62,8 @@ export function printInvoice(order: Order) {
     <tbody>${rows}</tbody>
     <tfoot>
       <tr><td colspan="6" class="r">Cộng tiền hàng (SL × Đơn giá)</td><td class="r">${money(order.subtotal)}</td></tr>
-      <tr><td colspan="6" class="r">Giảm giá</td><td class="r">-${money(order.discountTotal)}</td></tr>
+      <tr><td colspan="6" class="r">Giảm giá sản phẩm (khuyến mãi)</td><td class="r">-${money(order.discountTotal)}</td></tr>
+      ${order.voucherCode ? `<tr><td colspan="6" class="r">Voucher ${esc(order.voucherCode)}</td><td class="r">-${money(order.voucherDiscount)}</td></tr>` : ""}
       <tr class="total"><td colspan="6" class="r">TỔNG THANH TOÁN</td><td class="r">${money(order.total)}</td></tr>
     </tfoot>
   </table>

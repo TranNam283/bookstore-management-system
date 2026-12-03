@@ -9,6 +9,8 @@ import {
   TbCategoryPlus,
   TbPackageExport,
   TbReportAnalytics,
+  TbRosetteDiscount,
+  TbTicket,
   TbTruckDelivery,
 } from "react-icons/tb";
 import { FaRegAddressCard } from "react-icons/fa";
@@ -47,6 +49,13 @@ function MenuSide({ menuOpen, onToggleMenu }: Props) {
       items: [
         { icon: <RiShoppingBag4Line size={19} />, label: "Hóa đơn", path: "/admin/orders" },
         { icon: <AiOutlineCreditCard size={19} />, label: "Thanh toán", path: "/admin/payments" },
+      ],
+    },
+    {
+      title: "Khuyến mãi",
+      items: [
+        { icon: <TbRosetteDiscount size={19} />, label: "Chương trình khuyến mãi", path: "/admin/promotions" },
+        { icon: <TbTicket size={19} />, label: "Voucher (mã giảm giá)", path: "/admin/vouchers" },
       ],
     },
     {

@@ -20,6 +20,7 @@ import useStatistics, {
 } from "../../../hooks/admin/useStatistics";
 import Loading from "../../Loading";
 import { BestsellerTab, SeasonalTab } from "./BestsellerTabs";
+import { BoardTablesTab } from "./BoardTables";
 import { formatMoney, formatNumber, formatShortMoney, toISODate } from "../../../utils/format";
 
 // Bảng màu phân loại (thứ tự cố định, đã kiểm định cho người mù màu)
@@ -29,6 +30,7 @@ const GRID = "#e5e7eb";
 const AXIS = "#52514e";
 
 const TABS = [
+  { key: "board", label: "Bảng thống kê theo mẫu" },
   { key: "revenue", label: "Tổng tiền hóa đơn theo thời gian" },
   { key: "profit", label: "Thu – Chi – Lợi nhuận" },
   { key: "staff", label: "Theo nhân viên" },
@@ -48,7 +50,7 @@ const moneyTooltip = (value: unknown) => formatMoney(Number(value));
 
 function Statistics() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get("tab") as (typeof TABS)[number]["key"]) || "revenue";
+  const tab = (searchParams.get("tab") as (typeof TABS)[number]["key"]) || "board";
   const from = searchParams.get("from") || "2025-01-01";
   const to = searchParams.get("to") || toISODate(new Date());
   const groupBy = (searchParams.get("groupBy") as GroupBy) || "quarter";
@@ -89,7 +91,7 @@ function Statistics() {
       </div>
 
       {/* Bộ lọc: một hàng phía trên biểu đồ (tab mùa vụ có bộ chọn riêng) */}
-      {tab !== "seasonal" && (
+      {tab !== "seasonal" && tab !== "board" && (
       <div className="bg-white border border-gray-300 px-2 py-1.5 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1">
           Từ ngày
@@ -132,6 +134,7 @@ function Statistics() {
       </div>
       )}
 
+      {tab === "board" && <BoardTablesTab />}
       {tab === "revenue" && <RevenueTab from={from} to={to} groupBy={groupBy} />}
       {tab === "profit" && <ProfitTab from={from} to={to} groupBy={groupBy} />}
       {tab === "staff" && <StaffTab from={from} to={to} />}

@@ -47,6 +47,7 @@ export interface Book {
   publisher: Publisher;
   totalSold?: number;
   createdAt?: string;
+  promotionName?: string | null; // chương trình khuyến mãi đang áp (trang khách hàng)
 }
 
 export interface ImageBook {
@@ -79,7 +80,9 @@ export interface Order {
   status: number;
   total: number; // tổng thanh toán (sau giảm)
   subtotal?: number; // tổng tiền trước giảm
-  discountTotal?: number; // tổng tiền giảm
+  discountTotal?: number; // tổng tiền giảm theo sản phẩm (khuyến mãi / giảm giá sách)
+  voucherCode?: string | null; // mã giảm giá áp cho cả hóa đơn
+  voucherDiscount?: number; // tiền giảm bằng voucher
   totalQuantity?: number;
   staffId?: string | null; // nhân viên xác nhận đơn
   staffName?: string | null;
@@ -108,9 +111,12 @@ export interface ProductBuy {
   subtotal?: number; // quantity * price
   discountAmount?: number; // quantity * discount
   lineTotal?: number; // thành tiền
+  promotionId?: string | null; // chương trình khuyến mãi áp cho dòng này
+  promotionName?: string | null;
 }
 
 export interface OrderAdd {
+  voucherCode?: string | null; // mã giảm giá (server kiểm tra lại)
   fullname: string;
   phone: string;
   speaddress: string;
@@ -244,6 +250,7 @@ export interface SearchCondition {
 export interface SearchGroup {
   logic: "AND" | "OR";
   conditions: SearchCondition[];
+  not?: boolean; // NOT (...): phủ định cả nhóm
 }
 
 export interface AdvancedSearchRequest {
@@ -345,4 +352,109 @@ export interface StaffDetail {
   ordersByStatus: Record<string, number>;
   importReceipts: ImportReceipt[];
   exportReceipts: ExportReceipt[];
+}
+
+// ---------------------------------------------------------------- khuyến mãi & voucher
+export type DiscountType = "PERCENT" | "FIXED";
+export type PromotionScope = "ALL" | "CATEGORY" | "BOOK";
+export type PromoState = "RUNNING" | "UPCOMING" | "ENDED" | "PAUSED" | "SOLD_OUT";
+
+export interface Promotion {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  discountType: DiscountType;
+  discountValue: number;
+  maxDiscount?: number | null;
+  scope: PromotionScope;
+  startAt: string;
+  endAt: string;
+  status: number;
+  state: PromoState;
+  categoryIds: string[];
+  categoryNames: string[];
+  bookIds: string[];
+  bookTitles: string[];
+  createdByName?: string | null;
+  createdAt?: string;
+  orderCount: number;
+  quantity: number;
+  discountTotal: number;
+  revenue: number;
+}
+
+export interface PromotionDetail {
+  promotion: Promotion;
+  books: {
+    id: string;
+    title: string;
+    image?: { image: string } | null;
+    category?: string | null;
+    price: number;
+    ownDiscount: number;
+    promotionDiscount: number;
+    finalPrice: number;
+    promotionWins: boolean;
+    stock: number;
+  }[];
+  orders: {
+    orderId: string;
+    orderCode: string;
+    createdAt: string;
+    customer: string;
+    status: number;
+    quantity: number;
+    discountAmount: number;
+    lineTotal: number;
+  }[];
+}
+
+export interface Voucher {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  discountType: DiscountType;
+  discountValue: number;
+  maxDiscount?: number | null;
+  minOrderValue: number;
+  usageLimit: number;
+  usedCount: number;
+  perUserLimit: number;
+  startAt: string;
+  endAt: string;
+  status: number;
+  state: PromoState;
+  createdByName?: string | null;
+  createdAt?: string;
+  remaining: number;
+  totalDiscount: number;
+}
+
+export interface VoucherUsage {
+  id: string;
+  voucherId: string;
+  voucherCode: string;
+  orderId: string;
+  orderCode: string;
+  orderStatus: number;
+  orderTotal: number;
+  userId: string;
+  customerName: string;
+  customerEmail: string;
+  discountAmount: number;
+  usedAt: string;
+}
+
+/** Báo giá ở trang thanh toán (áp mã giảm giá). */
+export interface OrderQuote {
+  items: { bookId: string; title: string; quantity: number; price: number; discount: number; promotionName?: string | null; lineTotal: number }[];
+  subtotal: number;
+  discountTotal: number;
+  voucherDiscount: number;
+  total: number;
+  voucherCode?: string;
+  voucherName?: string;
+  voucherError?: string;
 }

@@ -11,6 +11,7 @@ import useAdvancedSearch, { useAdvancedSearchState } from "../../../hooks/admin/
 import useSuppliers from "../../../hooks/admin/useSuppliers";
 import axios from "axios";
 import toast from "react-hot-toast";
+import { downloadReport } from "../../../utils/download";
 import Swal from "sweetalert2";
 import Badge from "../ui/Badge";
 import PageHeader from "../ui/PageHeader";
@@ -243,7 +244,21 @@ function ImportReceipt() {
         <aside className="bg-white border border-gray-300 text-[13px] xl:sticky xl:top-[60px] self-start">
           <div className="px-3 py-2 border-b border-gray-200 bg-[#f7f8fa] flex justify-between">
             <b>Chi tiết phiếu nhập {selected ? `#${selected.receiptCode}` : ""}</b>
-            <span className="text-[11px] text-gray-500">↑/↓ để chuyển phiếu</span>
+            {selected ? (
+              <button
+                type="button"
+                onClick={() =>
+                  downloadReport(`/api/report/import-receipt/${selected.id}/pdf`, { open: true }).catch(() =>
+                    toast.error("Không xuất được PDF"),
+                  )
+                }
+                className="rounded border border-gray-300 bg-white px-2 py-[1px] text-[12px] hover:bg-gray-100"
+              >
+                Xem &amp; in PDF
+              </button>
+            ) : (
+              <span className="text-[11px] text-gray-500">↑/↓ để chuyển phiếu</span>
+            )}
           </div>
           {selected ? (
             <div className="p-3 space-y-2">
