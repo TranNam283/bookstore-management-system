@@ -31,8 +31,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -46,6 +48,30 @@ import org.springframework.data.domain.Sort;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class OrderService_AdminFeaturesTest {
+
+  @Mock private PromotionService promotionService;
+  @Mock private VoucherService voucherService;
+
+  // mặc định không có chương trình khuyến mãi đang chạy: giảm giá = giảm giá riêng của sách
+  @BeforeEach
+  void noPromotionByDefault() {
+    Mockito.lenient()
+        .when(promotionService.discountFor(ArgumentMatchers.any(Book.class)))
+        .thenAnswer(
+            inv -> {
+              Book b = inv.getArgument(0);
+              return PromotionService.AppliedDiscount.none(
+                  b.getDiscount() == null ? 0 : b.getDiscount());
+            });
+    Mockito.lenient()
+        .when(
+            promotionService.discountFor(
+                ArgumentMatchers.any(),
+                ArgumentMatchers.any(),
+                ArgumentMatchers.anyDouble(),
+                ArgumentMatchers.anyDouble()))
+        .thenAnswer(inv -> PromotionService.AppliedDiscount.none(inv.getArgument(3)));
+  }
 
   @Mock private OrderRepository orderRepository;
   @Mock private UserRepository userRepository;

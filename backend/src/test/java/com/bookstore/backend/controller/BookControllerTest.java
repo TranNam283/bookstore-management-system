@@ -68,7 +68,8 @@ class BookControllerTest {
             150,
             List.of(image),
             100,
-            "2024-01-01");
+            "2024-01-01",
+            null);
 
     bookDetailDTO =
         new BookDetailDTO(
@@ -90,7 +91,8 @@ class BookControllerTest {
             author,
             publisher,
             category,
-            List.of(image));
+            List.of(image),
+            null);
   }
 
   // Lấy sách

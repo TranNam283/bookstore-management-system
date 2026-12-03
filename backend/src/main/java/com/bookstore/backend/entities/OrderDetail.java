@@ -2,6 +2,7 @@ package com.bookstore.backend.entities;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -60,6 +61,11 @@ public class OrderDetail {
   @ManyToOne
   @JoinColumn(name = "orderId", nullable = false)
   private Order order;
+
+  // Chương trình khuyến mãi đã áp cho dòng này (null nếu dùng giảm giá riêng của sách)
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "promotionId")
+  private Promotion promotion;
 
   /** Tính lại tiền trước giảm, tiền giảm và thành tiền của dòng. */
   @PrePersist

@@ -56,6 +56,7 @@ public class MomoService {
   private final PaymentRepository paymentRepository;
   private final DataCacheRegistry cacheRegistry;
   private final StockService stockService;
+  private final VoucherService voucherService;
   private final RestTemplate restTemplate = new RestTemplate();
 
   public MomoService(
@@ -64,13 +65,15 @@ public class MomoService {
       BookRepository bookRepository,
       PaymentRepository paymentRepository,
       DataCacheRegistry cacheRegistry,
-      StockService stockService) {
+      StockService stockService,
+      VoucherService voucherService) {
     this.orderRepository = orderRepository;
     this.cartRepository = cartRepository;
     this.bookRepository = bookRepository;
     this.paymentRepository = paymentRepository;
     this.cacheRegistry = cacheRegistry;
     this.stockService = stockService;
+    this.voucherService = voucherService;
   }
 
   public MomoResponse createPayment(OrderDTO orderDTO) throws Exception {
@@ -191,7 +194,8 @@ public class MomoService {
       payload.put("amount", order.getTotal().intValue());
       refundPayment(payload);
 
-      // Xóa order
+      // Xóa order (hoàn lượt voucher nếu đơn có dùng mã)
+      voucherService.release(order.getId());
       orderRepository.delete(order);
       cacheRegistry.invalidate(CacheNames.ORDERS);
 

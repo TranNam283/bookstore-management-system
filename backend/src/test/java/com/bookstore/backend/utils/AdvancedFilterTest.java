@@ -49,6 +49,24 @@ class AdvancedFilterTest {
     return rows.stream().filter(predicate).map(Row::code).toList();
   }
 
+  // NOT (city = HCM OR city = Hà Nội): các đơn KHÔNG ở HCM, Hà Nội
+  @Test
+  void notGroup_shouldNegateWholeGroup() {
+    SearchGroup g = group("OR", cond("city", "=", "Hồ Chí Minh"), cond("city", "=", "Hà Nội"));
+    g.setNot(true);
+    assertEquals(List.of("A4", "A6"), codes(filter.toPredicate(null, List.of(g))));
+  }
+
+  // <> (khác): city <> Hà Nội AND total >= 1tr
+  @Test
+  void notEqualOperator_shouldExcludeValue() {
+    Predicate<Row> p =
+        filter.toPredicate(
+            null,
+            List.of(group("AND", cond("city", "<>", "Hà Nội"), cond("total", ">=", "1000000"))));
+    assertEquals(List.of("A3", "A4", "A6"), codes(p));
+  }
+
   // Tổng tiền từ 1 triệu đến 2 triệu: total >= 1tr AND total <= 2tr
   @Test
   void andRange_shouldKeepValuesInsideRange() {

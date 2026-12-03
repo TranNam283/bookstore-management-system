@@ -21,6 +21,8 @@ import com.bookstore.backend.repository.CartRepository;
 import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PaymentRepository;
 import com.bookstore.backend.repository.UserRepository;
+import com.bookstore.backend.service.PromotionService.AppliedDiscount;
+import com.bookstore.backend.service.VoucherService.VoucherQuote;
 import com.bookstore.backend.utils.AdvancedFilter;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
@@ -59,6 +61,8 @@ public class OrderService {
   private final DataCacheRegistry cacheRegistry;
   private final StockService stockService;
   private final ExportReceiptService exportReceiptService;
+  private final PromotionService promotionService;
+  private final VoucherService voucherService;
 
   public static final Map<Integer, String> STATUS_NOTE =
       Map.of(
@@ -69,7 +73,7 @@ public class OrderService {
           4, "Hủy đơn hàng",
           5, "Khách trả hàng");
 
-  // Danh sách đơn hàng trên RAM (phiên 15 phút) dùng cho tìm kiếm & thống kê
+  // Danh sách đơn hàng trên RAM (phiên 10 phút) dùng cho tìm kiếm & thống kê
   private final ListCache<OrderDTO> orderCache;
   private final AdvancedFilter<OrderDTO> orderFilter = buildOrderFilter();
 
@@ -82,7 +86,9 @@ public class OrderService {
       MomoService momoService,
       DataCacheRegistry cacheRegistry,
       StockService stockService,
-      ExportReceiptService exportReceiptService) {
+      ExportReceiptService exportReceiptService,
+      PromotionService promotionService,
+      VoucherService voucherService) {
     this.orderRepository = orderRepository;
     this.userRepository = userRepository;
     this.bookRepository = bookRepository;
@@ -92,6 +98,8 @@ public class OrderService {
     this.cacheRegistry = cacheRegistry;
     this.stockService = stockService;
     this.exportReceiptService = exportReceiptService;
+    this.promotionService = promotionService;
+    this.voucherService = voucherService;
     this.orderCache = cacheRegistry.register(CacheNames.ORDERS, this::loadOrdersFromDatabase);
   }
 
@@ -134,6 +142,10 @@ public class OrderService {
         detail.getDiscountAmount() != null ? detail.getDiscountAmount() : qty * discount);
     dto.setLineTotal(
         detail.getLineTotal() != null ? detail.getLineTotal() : qty * (price - discount));
+    if (detail.getPromotion() != null) {
+      dto.setPromotionId(detail.getPromotion().getId());
+      dto.setPromotionName(detail.getPromotion().getName());
+    }
 
     return dto;
   }
@@ -152,6 +164,8 @@ public class OrderService {
     dto.setTotal(order.getTotal());
     dto.setSubtotal(order.getSubtotal());
     dto.setDiscountTotal(order.getDiscountTotal());
+    dto.setVoucherCode(order.getVoucherCode());
+    dto.setVoucherDiscount(order.getVoucherDiscount() == null ? 0 : order.getVoucherDiscount());
     dto.setCreatedAt(order.getCreatedAt());
     dto.setConfirmedAt(order.getConfirmedAt());
     dto.setHistory(
@@ -224,6 +238,7 @@ public class OrderService {
         .text("paymethod", OrderDTO::getPaymethod)
         .text("staffId", OrderDTO::getStaffId)
         .text("staffName", OrderDTO::getStaffName)
+        .text("voucherCode", OrderDTO::getVoucherCode)
         .text(
             "bookTitle",
             order ->
@@ -234,6 +249,7 @@ public class OrderService {
         .number("total", OrderDTO::getTotal)
         .number("subtotal", OrderDTO::getSubtotal)
         .number("discountTotal", OrderDTO::getDiscountTotal)
+        .number("voucherDiscount", OrderDTO::getVoucherDiscount)
         .number("totalQuantity", OrderDTO::getTotalQuantity)
         .date("createdAt", OrderDTO::getCreatedAt)
         .date("confirmedAt", OrderDTO::getConfirmedAt)
@@ -250,11 +266,18 @@ public class OrderService {
         getCachedOrders(), request, "createdAt", OrderService::summarize, getOrdersCachedAt());
   }
 
+  /** Toàn bộ hóa đơn khớp bộ lọc nâng cao (không phân trang) - dùng khi xuất Excel. */
+  public List<OrderDTO> filterOrders(AdvancedSearchRequest request) {
+    return orderFilter.filterAll(getCachedOrders(), request, "createdAt");
+  }
+
   private static Map<String, Object> summarize(List<OrderDTO> orders) {
     Map<String, Object> summary = new LinkedHashMap<>();
     summary.put("count", orders.size());
     summary.put("subtotal", orders.stream().mapToDouble(o -> nz(o.getSubtotal())).sum());
     summary.put("discountTotal", orders.stream().mapToDouble(o -> nz(o.getDiscountTotal())).sum());
+    summary.put(
+        "voucherDiscount", orders.stream().mapToDouble(o -> nz(o.getVoucherDiscount())).sum());
     summary.put("total", orders.stream().mapToDouble(o -> nz(o.getTotal())).sum());
     summary.put(
         "totalQuantity",
@@ -394,6 +417,11 @@ public class OrderService {
         }
       }
 
+      // hủy đơn -> hoàn lượt dùng voucher cho khách (trả hàng thì không hoàn)
+      if (status == 4) {
+        voucherService.release(order.getId());
+      }
+
       // hoàn tiền momo
       if ("momo".equalsIgnoreCase(order.getPaymethod())) {
         Payment payment =
@@ -448,6 +476,7 @@ public class OrderService {
   // order cho customer
 
   // tạo đơn hàng mặc định status = 0
+  @Transactional
   public OrderDTO createOrder(OrderDTO orderDTO, String userId) {
     User user =
         userRepository
@@ -501,10 +530,10 @@ public class OrderService {
                       bookRepository.save(book);
                     }
 
-                    // Đơn giá & giảm giá lấy từ sách trong database (không tin giá client gửi)
+                    // Đơn giá lấy từ database (không tin giá client gửi); giảm / cuốn = mức
+                    // có lợi nhất giữa giảm giá riêng của sách và chương trình khuyến mãi
                     double price = book.getPrice() != null ? book.getPrice() : 0;
-                    double discount = book.getDiscount() != null ? book.getDiscount() : 0;
-                    discount = Math.max(0, Math.min(discount, price));
+                    AppliedDiscount applied = promotionService.discountFor(book);
 
                     OrderDetail detail =
                         OrderDetail.builder()
@@ -512,7 +541,8 @@ public class OrderService {
                             .order(order)
                             .quantity(d.getQuantity())
                             .price(price)
-                            .discount(discount)
+                            .discount(applied.discount())
+                            .promotion(promotionService.getReference(applied.promotionId()))
                             .build();
                     detail.calculateAmounts();
                     return detail;
@@ -522,6 +552,16 @@ public class OrderService {
       // Tính tổng tiền: tiền trước giảm, tổng giảm, thành tiền
       order.setItems(details);
       order.recalculateTotals();
+
+      // Voucher: kiểm tra lại trên server theo giá trị đơn sau khuyến mãi sản phẩm
+      if (orderDTO.getVoucherCode() != null && !orderDTO.getVoucherCode().isBlank()) {
+        VoucherQuote quote =
+            voucherService.validate(orderDTO.getVoucherCode(), userId, order.getTotal());
+        order.setVoucher(quote.voucher());
+        order.setVoucherCode(quote.voucher().getCode());
+        order.setVoucherDiscount(quote.discount());
+        order.recalculateTotals();
+      }
 
       // xóa giỏ hàng cho phương thức thanh toán COD
       if ("cod".equalsIgnoreCase(orderDTO.getPaymethod())) {
@@ -537,6 +577,12 @@ public class OrderService {
     order.addHistory(
         null, status, null, status == 0 ? "Khách hàng đặt hàng (COD)" : "Chờ thanh toán MoMo");
     Order savedOrder = orderRepository.save(order);
+
+    // ghi nhận 1 lượt dùng voucher (hết lượt giữa chừng -> lỗi -> rollback cả hóa đơn)
+    if (savedOrder.getVoucher() != null) {
+      voucherService.recordUsage(
+          savedOrder, savedOrder.getVoucher(), savedOrder.getVoucherDiscount(), user);
+    }
 
     // COD trừ tồn kho ngay khi đặt -> ghi thẻ kho
     if ("cod".equalsIgnoreCase(orderDTO.getPaymethod()) && savedOrder.getItems() != null) {
@@ -555,6 +601,57 @@ public class OrderService {
     invalidateCaches();
 
     return convertToDTO(savedOrder);
+  }
+
+  /**
+   * Báo giá trước khi đặt hàng (trang thanh toán): đơn giá, giảm giá khuyến mãi từng dòng, giảm
+   * voucher, tổng thanh toán. Mã không hợp lệ thì trả lý do trong {@code voucherError}.
+   */
+  public Map<String, Object> quote(List<OrderDetailDTO> items, String voucherCode, String userId) {
+    List<Map<String, Object>> lines = new ArrayList<>();
+    double subtotal = 0;
+    double discountTotal = 0;
+    if (items != null) {
+      for (OrderDetailDTO item : items) {
+        Book book =
+            bookRepository
+                .findById(item.getBookId())
+                .orElseThrow(() -> new EntityNotFoundException("Sách không tìm thấy"));
+        int qty = item.getQuantity() == null ? 0 : item.getQuantity();
+        double price = book.getPrice() != null ? book.getPrice() : 0;
+        AppliedDiscount applied = promotionService.discountFor(book);
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("bookId", book.getId());
+        line.put("title", book.getTitle());
+        line.put("quantity", qty);
+        line.put("price", price);
+        line.put("discount", applied.discount());
+        line.put("promotionName", applied.promotionName());
+        line.put("lineTotal", qty * (price - applied.discount()));
+        lines.add(line);
+        subtotal += qty * price;
+        discountTotal += qty * applied.discount();
+      }
+    }
+    double amount = subtotal - discountTotal;
+    double voucherDiscount = 0;
+    Map<String, Object> result = new LinkedHashMap<>();
+    if (voucherCode != null && !voucherCode.isBlank()) {
+      try {
+        VoucherQuote q = voucherService.validate(voucherCode, userId, amount);
+        voucherDiscount = q.discount();
+        result.put("voucherCode", q.voucher().getCode());
+        result.put("voucherName", q.voucher().getName());
+      } catch (IllegalArgumentException e) {
+        result.put("voucherError", e.getMessage());
+      }
+    }
+    result.put("items", lines);
+    result.put("subtotal", subtotal);
+    result.put("discountTotal", discountTotal);
+    result.put("voucherDiscount", voucherDiscount);
+    result.put("total", Math.max(0, amount - voucherDiscount));
+    return result;
   }
 
   // láy order của customer theo user id và order code
@@ -627,6 +724,7 @@ public class OrderService {
     List<Order> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore(-1, cutoff);
 
     if (!expiredOrders.isEmpty()) {
+      expiredOrders.forEach(o -> voucherService.release(o.getId()));
       orderRepository.deleteAll(expiredOrders);
       invalidateCaches();
     }

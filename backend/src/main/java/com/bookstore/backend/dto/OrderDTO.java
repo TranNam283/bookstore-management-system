@@ -23,7 +23,9 @@ public class OrderDTO {
   private Integer status;
   private Double total; // tổng thanh toán (sau giảm)
   private Double subtotal; // tổng tiền trước giảm
-  private Double discountTotal; // tổng tiền giảm
+  private Double discountTotal; // tổng tiền giảm theo sản phẩm (khuyến mãi / giảm giá sách)
+  private String voucherCode; // mã giảm giá khách nhập (gửi lên khi đặt hàng)
+  private Double voucherDiscount; // tiền giảm bằng voucher
   private Integer totalQuantity; // tổng số cuốn
   private String staffId; // nhân viên xác nhận
   private String staffName;

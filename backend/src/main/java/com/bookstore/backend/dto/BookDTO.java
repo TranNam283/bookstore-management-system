@@ -24,4 +24,5 @@ public class BookDTO {
   private List<ImageBookDTO> images;
   private int numberOfPages;
   private String publicationDate;
+  private String promotionName; // chương trình khuyến mãi đang áp (trang khách hàng)
 }

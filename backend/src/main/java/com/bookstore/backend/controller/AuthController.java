@@ -33,7 +33,11 @@ public class AuthController {
     }
 
     String token = authHeader.substring(7);
-    Map<String, Object> user = authService.getUserFromToken(token);
-    return ResponseEntity.ok(user);
+    try {
+      return ResponseEntity.ok(authService.getUserFromToken(token));
+    } catch (RuntimeException e) {
+      // token sai / hết hạn (ví dụ "Bearer undefined" khi chưa đăng nhập) -> 401 thay vì 500
+      return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    }
   }
 }

@@ -4,6 +4,7 @@ import com.bookstore.backend.dto.BookDTO;
 import com.bookstore.backend.dto.ImportReceiptDTO;
 import com.bookstore.backend.dto.OrderDTO;
 import com.bookstore.backend.dto.OrderDetailDTO;
+import com.bookstore.backend.dto.PromotionDTO;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
@@ -727,6 +730,450 @@ public class StatisticsService {
 
   private static double totalAmount(List<SoldLine> lines) {
     return lines.stream().mapToDouble(SoldLine::amount).sum();
+  }
+
+  // ===================================================== bảng thống kê theo mẫu (bảng chéo)
+
+  /** Một hàng của bảng chéo: nhãn, giá trị từng cột, cột TC (tổng hàng). */
+  public record PivotRow(String key, String label, List<Double> values, double total) {}
+
+  /** Bảng chéo đúng mẫu trên bảng: hàng x cột, cột TC, dòng TC (tổng từng cột). */
+  public record PivotTable(
+      String type,
+      String title,
+      String subtitle,
+      String rowHeader,
+      String unit,
+      List<String> columns,
+      List<PivotRow> rows,
+      List<Double> columnTotals,
+      double grandTotal,
+      boolean showTotalRow,
+      List<Map<String, Object>> topByColumn) {}
+
+  /** Một dòng hàng đã bán (để thống kê theo sản phẩm). */
+  private record ItemLine(
+      String bookId, String title, LocalDate date, int quantity, double amount) {}
+
+  /**
+   * Gom dữ liệu thành bảng chéo: mỗi phần tử cho biết (hàng, cột, giá trị). Cộng dồn vào ô tương
+   * ứng, cột TC = tổng các ô của hàng, các hàng sắp theo TC giảm dần (hàng đầu = top).
+   */
+  static <T> List<PivotRow> pivotRows(
+      List<T> data,
+      Function<T, String> rowKey,
+      Function<T, String> rowLabel,
+      Function<T, String> colKey,
+      ToDoubleFunction<T> value,
+      List<String> columns) {
+    Map<String, double[]> cells = new LinkedHashMap<>(); // hàng -> giá trị các cột
+    Map<String, String> labels = new HashMap<>();
+    for (T item : data) {
+      int col = columns.indexOf(colKey.apply(item)); // cột của phần tử
+      if (col < 0) {
+        continue; // không thuộc kỳ đang thống kê
+      }
+      String row = rowKey.apply(item);
+      cells.computeIfAbsent(row, k -> new double[columns.size()])[col] += value.applyAsDouble(item);
+      labels.putIfAbsent(row, rowLabel.apply(item));
+    }
+    List<PivotRow> rows = new ArrayList<>();
+    cells.forEach(
+        (key, values) ->
+            rows.add(
+                new PivotRow(
+                    key,
+                    labels.get(key),
+                    Arrays.stream(values).boxed().toList(),
+                    Arrays.stream(values).sum())));
+    rows.sort(Comparator.comparingDouble(PivotRow::total).reversed());
+    return rows;
+  }
+
+  private static PivotTable buildTable(
+      String type,
+      String title,
+      String subtitle,
+      String rowHeader,
+      String unit,
+      List<String> columns,
+      List<PivotRow> rows,
+      boolean showTotalRow,
+      List<PivotRow> topSource) {
+    List<Double> columnTotals = new ArrayList<>();
+    for (int c = 0; c < columns.size(); c++) {
+      final int col = c;
+      columnTotals.add(rows.stream().mapToDouble(r -> r.values().get(col)).sum());
+    }
+    List<Map<String, Object>> top = new ArrayList<>();
+    // dẫn đầu từng cột (ví dụ sản phẩm bán chạy nhất mỗi quý) - xét trên toàn bộ hàng
+    if (topSource != null) {
+      for (int c = 0; c < columns.size(); c++) {
+        final int col = c;
+        topSource.stream()
+            .filter(r -> r.values().get(col) > 0)
+            .max(Comparator.comparingDouble(r -> r.values().get(col)))
+            .ifPresent(
+                r -> {
+                  Map<String, Object> m = new LinkedHashMap<>();
+                  m.put("column", columns.get(col));
+                  m.put("key", r.key());
+                  m.put("label", r.label());
+                  m.put("value", r.values().get(col));
+                  top.add(m);
+                });
+      }
+    }
+    return new PivotTable(
+        type,
+        title,
+        subtitle,
+        rowHeader,
+        unit,
+        columns,
+        rows,
+        columnTotals,
+        rows.stream().mapToDouble(PivotRow::total).sum(),
+        showTotalRow,
+        top);
+  }
+
+  private static List<String> quarterColumns() {
+    return List.of("Q1", "Q2", "Q3", "Q4");
+  }
+
+  private static List<String> monthColumns() {
+    List<String> months = new ArrayList<>();
+    for (int m = 1; m <= 12; m++) {
+      months.add("T" + m);
+    }
+    return months;
+  }
+
+  private static List<String> yearColumns(int fromYear, int toYear) {
+    if (toYear < fromYear) {
+      throw new IllegalArgumentException("Năm kết thúc phải lớn hơn hoặc bằng năm bắt đầu");
+    }
+    if (toYear - fromYear > 10) {
+      throw new IllegalArgumentException("Chỉ thống kê tối đa 11 năm");
+    }
+    List<String> years = new ArrayList<>();
+    for (int y = fromYear; y <= toYear; y++) {
+      years.add(String.valueOf(y));
+    }
+    return years;
+  }
+
+  /** Cột của một ngày: "Q3" (theo quý), "T7" (theo tháng) hoặc "2026" (theo năm). */
+  private static String columnOf(LocalDate date, String by) {
+    if (date == null) {
+      return "";
+    }
+    return switch (by) {
+      case "month" -> "T" + date.getMonthValue();
+      case "year" -> String.valueOf(date.getYear());
+      default -> "Q" + date.get(IsoFields.QUARTER_OF_YEAR);
+    };
+  }
+
+  private static String normalizeBy(String by) {
+    return by == null ? "quarter" : by.trim().toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * Mẫu b) Tổng thu (hóa đơn giao thành công) / tổng chi (phiếu nhập) / lợi nhuận theo quý (hoặc
+   * tháng) của một năm, cột TC.
+   */
+  public PivotTable getFinanceTable(int year, String by) {
+    String unit = normalizeBy(by);
+    List<String> columns = "month".equals(unit) ? monthColumns() : quarterColumns();
+    List<OrderDTO> orders =
+        deliveredOrders(orderService.getCachedOrders()).stream()
+            .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().getYear() == year)
+            .toList();
+    List<ImportReceiptDTO> receipts =
+        activeReceipts().stream()
+            .filter(r -> r.getCreatedAt() != null && r.getCreatedAt().getYear() == year)
+            .toList();
+
+    PivotRow revenue =
+        rowOrEmpty(
+            pivotRows(
+                orders,
+                o -> "revenue",
+                o -> "Tổng thu (hóa đơn)",
+                o -> columnOf(dateOf(o.getCreatedAt()), unit),
+                o -> nz(o.getTotal()),
+                columns),
+            "revenue",
+            "Tổng thu (hóa đơn)",
+            columns.size());
+    PivotRow cost =
+        rowOrEmpty(
+            pivotRows(
+                receipts,
+                r -> "cost",
+                r -> "Tổng chi (phiếu nhập)",
+                r -> columnOf(dateOf(r.getCreatedAt()), unit),
+                r -> nz(r.getTotalAmount()),
+                columns),
+            "cost",
+            "Tổng chi (phiếu nhập)",
+            columns.size());
+    List<Double> profitValues = new ArrayList<>();
+    for (int c = 0; c < columns.size(); c++) {
+      profitValues.add(revenue.values().get(c) - cost.values().get(c));
+    }
+    PivotRow profit =
+        new PivotRow(
+            "profit", "Lợi nhuận (thu - chi)", profitValues, revenue.total() - cost.total());
+
+    PivotTable table =
+        buildTable(
+            "finance",
+            "Thống kê tổng tiền hóa đơn theo " + ("month".equals(unit) ? "tháng" : "quý"),
+            "Năm " + year + " - thu: hóa đơn giao thành công; chi: phiếu nhập còn hiệu lực",
+            String.valueOf(year),
+            "đ",
+            columns,
+            List.of(revenue, cost, profit),
+            false,
+            null);
+    return table;
+  }
+
+  private static PivotRow rowOrEmpty(List<PivotRow> rows, String key, String label, int size) {
+    if (!rows.isEmpty()) {
+      return rows.get(0);
+    }
+    List<Double> zeros = new ArrayList<>();
+    for (int i = 0; i < size; i++) {
+      zeros.add(0.0);
+    }
+    return new PivotRow(key, label, zeros, 0);
+  }
+
+  /** Mẫu c) Tổng tiền hóa đơn (giao thành công) theo nhân viên xác nhận đơn và năm. */
+  public PivotTable getStaffTable(int fromYear, int toYear) {
+    List<String> columns = yearColumns(fromYear, toYear);
+    List<PivotRow> rows =
+        pivotRows(
+            deliveredOrders(orderService.getCachedOrders()),
+            o -> o.getStaffId() == null ? "" : o.getStaffId(),
+            o -> o.getStaffId() == null ? "(Chưa ghi nhận nhân viên)" : o.getStaffName(),
+            o -> columnOf(dateOf(o.getCreatedAt()), "year"),
+            o -> nz(o.getTotal()),
+            columns);
+    return buildTable(
+        "staff",
+        "Thống kê tổng tiền hóa đơn theo nhân viên và năm",
+        "Năm "
+            + fromYear
+            + " - "
+            + toYear
+            + ", hóa đơn giao thành công, nhân viên = người xác nhận",
+        "Nhân viên",
+        "đ",
+        columns,
+        rows,
+        true,
+        rows);
+  }
+
+  /**
+   * Mẫu d) Tổng tiền (hoặc số cuốn) bán theo sản phẩm và quý của một năm; sắp theo TC giảm dần
+   * (top) và chỉ ra sản phẩm đứng đầu từng quý.
+   */
+  public PivotTable getProductTable(int year, String measure, int top) {
+    boolean quantity = "quantity".equalsIgnoreCase(measure);
+    List<ItemLine> lines = new ArrayList<>();
+    for (OrderDTO o : deliveredOrders(orderService.getCachedOrders())) {
+      if (o.getCreatedAt() == null || o.getCreatedAt().getYear() != year || o.getItems() == null) {
+        continue;
+      }
+      for (OrderDetailDTO item : o.getItems()) {
+        int qty = item.getQuantity() == null ? 0 : item.getQuantity();
+        lines.add(
+            new ItemLine(
+                item.getBookId(),
+                item.getTitle(),
+                dateOf(o.getCreatedAt()),
+                qty,
+                nz(item.getLineTotal())));
+      }
+    }
+    List<PivotRow> rows =
+        pivotRows(
+            lines,
+            ItemLine::bookId,
+            ItemLine::title,
+            l -> columnOf(l.date(), "quarter"),
+            l -> quantity ? l.quantity() : l.amount(),
+            quarterColumns());
+    List<PivotRow> allRows = rows;
+    rows = limitRows(rows, top, quarterColumns().size());
+    return buildTable(
+        "product",
+        "Thống kê " + (quantity ? "số cuốn bán" : "tổng tiền hóa đơn") + " theo sản phẩm và quý",
+        "Năm "
+            + year
+            + " - hóa đơn giao thành công"
+            + (quantity ? "" : ", thành tiền từng dòng (chưa trừ voucher trên cả đơn)"),
+        "Sản phẩm",
+        quantity ? "cuốn" : "đ",
+        quarterColumns(),
+        rows,
+        true,
+        allRows);
+  }
+
+  /**
+   * Tương tự: tổng tiền hóa đơn (giao thành công) theo khách hàng và quý của một năm, hoặc theo
+   * khách hàng và năm.
+   */
+  public PivotTable getCustomerTable(int year, String by, int fromYear, int toYear, int top) {
+    String unit = "year".equalsIgnoreCase(by) ? "year" : "quarter";
+    List<String> columns = "year".equals(unit) ? yearColumns(fromYear, toYear) : quarterColumns();
+    List<OrderDTO> orders =
+        deliveredOrders(orderService.getCachedOrders()).stream()
+            .filter(
+                o ->
+                    "year".equals(unit)
+                        || (o.getCreatedAt() != null && o.getCreatedAt().getYear() == year))
+            .toList();
+    List<PivotRow> rows =
+        pivotRows(
+            orders,
+            o -> o.getAccountEmail() == null ? o.getFullname() : o.getAccountEmail(),
+            o ->
+                o.getFullname()
+                    + (o.getAccountEmail() == null ? "" : " (" + o.getAccountEmail() + ")"),
+            o -> columnOf(dateOf(o.getCreatedAt()), unit),
+            o -> nz(o.getTotal()),
+            columns);
+    List<PivotRow> allRows = rows;
+    rows = limitRows(rows, top, columns.size());
+    return buildTable(
+        "customer",
+        "Thống kê tổng tiền hóa đơn theo khách hàng và " + ("year".equals(unit) ? "năm" : "quý"),
+        ("year".equals(unit) ? "Năm " + fromYear + " - " + toYear : "Năm " + year)
+            + " - hóa đơn giao thành công",
+        "Khách hàng",
+        "đ",
+        columns,
+        rows,
+        true,
+        allRows);
+  }
+
+  /** Giữ {@code top} hàng đầu, các hàng còn lại gộp thành "Còn lại" để dòng TC vẫn đúng. */
+  private static List<PivotRow> limitRows(List<PivotRow> rows, int top, int columnCount) {
+    if (top <= 0 || rows.size() <= top) {
+      return rows;
+    }
+    List<PivotRow> result = new ArrayList<>(rows.subList(0, top));
+    double[] others = new double[columnCount];
+    for (PivotRow r : rows.subList(top, rows.size())) {
+      for (int c = 0; c < columnCount; c++) {
+        others[c] += r.values().get(c);
+      }
+    }
+    result.add(
+        new PivotRow(
+            "__others__",
+            "Còn lại (" + (rows.size() - top) + ")",
+            Arrays.stream(others).boxed().toList(),
+            Arrays.stream(others).sum()));
+    return result;
+  }
+
+  /** Lấy bảng theo loại (dùng chung cho API, xuất Excel, xuất PDF). */
+  public PivotTable getTable(
+      String type,
+      Integer year,
+      String by,
+      Integer fromYear,
+      Integer toYear,
+      String measure,
+      Integer top) {
+    int y = year != null ? year : LocalDate.now().getYear();
+    int from = fromYear != null ? fromYear : y - 2;
+    int to = toYear != null ? toYear : y;
+    int limit = top == null ? 0 : top;
+    return switch (type == null ? "" : type) {
+      case "finance" -> getFinanceTable(y, by);
+      case "staff" -> getStaffTable(from, to);
+      case "product" -> getProductTable(y, measure, limit);
+      case "customer" -> getCustomerTable(y, by, from, to, limit);
+      default ->
+          throw new IllegalArgumentException(
+              "Loại bảng thống kê không hợp lệ (finance, staff, product, customer)");
+    };
+  }
+
+  // ===================================================== hiệu quả khuyến mãi
+
+  /**
+   * Hiệu quả từng chương trình khuyến mãi, tính trên cache hóa đơn đã bán: số đơn, số cuốn, tổng
+   * tiền đã giảm cho khách, doanh thu các dòng hàng được khuyến mãi.
+   */
+  public Map<String, PromotionDTO> getPromotionEffects() {
+    Map<String, PromotionDTO> effects = new HashMap<>();
+    Map<String, Set<String>> ordersByPromotion = new HashMap<>();
+    for (OrderDTO order : orderService.getCachedOrders()) {
+      if (order.getStatus() == null
+          || !SOLD_STATUSES.contains(order.getStatus())
+          || order.getItems() == null) {
+        continue;
+      }
+      for (OrderDetailDTO item : order.getItems()) {
+        if (item.getPromotionId() == null) {
+          continue;
+        }
+        PromotionDTO e = effects.computeIfAbsent(item.getPromotionId(), k -> new PromotionDTO());
+        ordersByPromotion
+            .computeIfAbsent(item.getPromotionId(), k -> new HashSet<>())
+            .add(Objects.requireNonNullElse(order.getId(), order.getOrderCode()));
+        e.setQuantity(e.getQuantity() + (item.getQuantity() == null ? 0 : item.getQuantity()));
+        e.setDiscountTotal(e.getDiscountTotal() + nz(item.getDiscountAmount()));
+        e.setRevenue(e.getRevenue() + nz(item.getLineTotal()));
+      }
+    }
+    ordersByPromotion.forEach((id, orders) -> effects.get(id).setOrderCount(orders.size()));
+    return effects;
+  }
+
+  /** Các hóa đơn có dòng hàng áp chương trình khuyến mãi {@code promotionId} (mới nhất trước). */
+  public List<Map<String, Object>> getPromotionOrders(String promotionId) {
+    List<Map<String, Object>> rows = new ArrayList<>();
+    for (OrderDTO order : orderService.getCachedOrders()) {
+      if (order.getItems() == null) {
+        continue;
+      }
+      List<OrderDetailDTO> lines =
+          order.getItems().stream().filter(i -> promotionId.equals(i.getPromotionId())).toList();
+      if (lines.isEmpty()) {
+        continue;
+      }
+      Map<String, Object> row = new LinkedHashMap<>();
+      row.put("orderId", order.getId());
+      row.put("orderCode", order.getOrderCode());
+      row.put("createdAt", order.getCreatedAt());
+      row.put("customer", order.getFullname());
+      row.put("status", order.getStatus());
+      row.put(
+          "quantity",
+          lines.stream().mapToInt(i -> i.getQuantity() == null ? 0 : i.getQuantity()).sum());
+      row.put("discountAmount", lines.stream().mapToDouble(i -> nz(i.getDiscountAmount())).sum());
+      row.put("lineTotal", lines.stream().mapToDouble(i -> nz(i.getLineTotal())).sum());
+      rows.add(row);
+    }
+    rows.sort(
+        Comparator.comparing(
+                (Map<String, Object> r) -> (LocalDateTime) r.get("createdAt"),
+                Comparator.nullsLast(Comparator.naturalOrder()))
+            .reversed());
+    return rows;
   }
 
   // ===================================================== tiện ích
