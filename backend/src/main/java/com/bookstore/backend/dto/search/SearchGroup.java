@@ -11,6 +11,8 @@ import lombok.NoArgsConstructor;
  * với nhau bằng AND.
  *
  * <p>Ví dụ: (total >= 1tr AND total <= 2tr) AND (city = HCM OR city = Hà Nội).
+ *
+ * <p>{@code not = true}: phủ định cả nhóm, ví dụ NOT (city = HCM OR city = Hà Nội).
  */
 @Data
 @NoArgsConstructor
@@ -18,4 +20,10 @@ import lombok.NoArgsConstructor;
 public class SearchGroup {
   private String logic = "AND";
   private List<SearchCondition> conditions = new ArrayList<>();
+  private boolean not;
+
+  public SearchGroup(String logic, List<SearchCondition> conditions) {
+    this.logic = logic;
+    this.conditions = conditions;
+  }
 }

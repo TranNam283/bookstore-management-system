@@ -50,6 +50,27 @@ export const PAYMETHOD_LABEL: Record<string, string> = {
   momo: "Ví MoMo",
 };
 
+// Trạng thái chương trình khuyến mãi / voucher (tính theo thời điểm hiện tại)
+export const PROMO_STATE: Record<string, { label: string; tone: Tone }> = {
+  RUNNING: { label: "Đang chạy", tone: "green" },
+  UPCOMING: { label: "Sắp diễn ra", tone: "blue" },
+  ENDED: { label: "Đã kết thúc", tone: "gray" },
+  PAUSED: { label: "Tạm dừng", tone: "amber" },
+  SOLD_OUT: { label: "Hết lượt", tone: "red" },
+};
+
+export const PROMO_SCOPE: Record<string, string> = {
+  ALL: "Tất cả sách",
+  CATEGORY: "Theo thể loại",
+  BOOK: "Sách chỉ định",
+};
+
+/** Mô tả mức giảm: "20% (tối đa 50.000đ)" hoặc "30.000đ". */
+export const describeDiscount = (type: string, value: number, max?: number | null, perBook = false) =>
+  type === "PERCENT"
+    ? `${value}%${max ? ` (tối đa ${max.toLocaleString("vi-VN")}đ${perBook ? "/cuốn" : ""})` : ""}`
+    : `${value.toLocaleString("vi-VN")}đ${perBook ? "/cuốn" : ""}`;
+
 export const ORDER_STATUS_TONE: Record<number, Tone> = {
   [-1]: "gray",
   0: "amber",

@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Danh sách dữ liệu được giữ trên RAM trong một "phiên làm việc" (mặc định 15 phút).
+ * Danh sách dữ liệu được giữ trên RAM trong một "phiên làm việc" (mặc định 10 phút).
  *
  * <p>Trong thời gian phiên còn hiệu lực, mọi lần tìm kiếm / thống kê đều dùng lại danh sách này mà
  * không truy vấn database. Hết phiên, hoặc khi dữ liệu bị thay đổi ({@link #invalidate()}), lần gọi

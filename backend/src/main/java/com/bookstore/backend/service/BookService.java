@@ -20,6 +20,7 @@ import com.bookstore.backend.repository.CategoryRepository;
 import com.bookstore.backend.repository.ImageBookRepository;
 import com.bookstore.backend.repository.ImportReceiptDetailRepository;
 import com.bookstore.backend.repository.OrderDetailRepository;
+import com.bookstore.backend.service.PromotionService.AppliedDiscount;
 import com.bookstore.backend.utils.AdvancedFilter;
 import com.bookstore.backend.utils.SlugUtil;
 import jakarta.persistence.EntityNotFoundException;
@@ -56,8 +57,9 @@ public class BookService {
   private final ImportReceiptDetailRepository importReceiptDetailRepository;
   private final DataCacheRegistry cacheRegistry;
   private final StockService stockService;
+  private final PromotionService promotionService;
 
-  // Danh sách sách trên RAM (phiên 15 phút) dùng cho trang quản trị & tìm kiếm nâng cao
+  // Danh sách sách trên RAM (phiên 10 phút) dùng cho trang quản trị & tìm kiếm nâng cao
   private final ListCache<BookDTO> bookCache;
   private final AdvancedFilter<BookDTO> bookFilter = buildBookFilter();
 
@@ -69,7 +71,8 @@ public class BookService {
       CategoryRepository categoryRepository,
       ImportReceiptDetailRepository importReceiptDetailRepository,
       DataCacheRegistry cacheRegistry,
-      StockService stockService) {
+      StockService stockService,
+      PromotionService promotionService) {
     this.bookRepository = bookRepository;
     this.imageBookRepository = imageBookRepository;
     this.orderDetailRepository = orderDetailRepository;
@@ -78,6 +81,7 @@ public class BookService {
     this.importReceiptDetailRepository = importReceiptDetailRepository;
     this.cacheRegistry = cacheRegistry;
     this.stockService = stockService;
+    this.promotionService = promotionService;
     this.bookCache = cacheRegistry.register(CacheNames.BOOKS, this::loadBooksFromDatabase);
   }
 
@@ -142,6 +146,22 @@ public class BookService {
 
   public Instant getBooksCachedAt() {
     return bookCache.getLoadedAt();
+  }
+
+  /**
+   * Giá cho trang khách hàng: {@code discount} = mức giảm hiện hành (giảm giá riêng của sách hoặc
+   * chương trình khuyến mãi đang chạy, lấy mức lớn hơn).
+   */
+  private BookDTO toStorefront(BookDTO dto) {
+    AppliedDiscount applied =
+        promotionService.discountFor(
+            dto.getId(),
+            dto.getCategory() != null ? dto.getCategory().getId() : null,
+            dto.getPrice(),
+            dto.getDiscount());
+    dto.setDiscount(applied.discount());
+    dto.setPromotionName(applied.promotionName());
+    return dto;
   }
 
   private BookDTO convertToDTO(Book book) {
@@ -261,7 +281,7 @@ public class BookService {
       }
     }
 
-    return bookPage.map(this::convertToDTO);
+    return bookPage.map(this::convertToDTO).map(this::toStorefront);
   }
 
   // lây sách có status = 1 và giảm giá
@@ -302,7 +322,7 @@ public class BookService {
       }
     }
 
-    return bookPage.map(this::convertToDTO);
+    return bookPage.map(this::convertToDTO).map(this::toStorefront);
   }
 
   // lấy sách có status = 1 theo category
@@ -348,7 +368,7 @@ public class BookService {
       }
     }
 
-    return bookPage.map(this::convertToDTO);
+    return bookPage.map(this::convertToDTO).map(this::toStorefront);
   }
 
   // lấy tất cả sách bestseller
@@ -366,7 +386,10 @@ public class BookService {
     int limit = 12;
     Pageable top = PageRequest.of(0, limit);
     List<Book> books = bookRepository.findByStatusInOrderByTotalSold(statuses, top).getContent();
-    return books.stream().map(this::convertToDTO).collect(Collectors.toList());
+    return books.stream()
+        .map(this::convertToDTO)
+        .map(this::toStorefront)
+        .collect(Collectors.toList());
   }
 
   // lấy sách theo slug có status là 1
@@ -419,26 +442,32 @@ public class BookService {
                 .collect(Collectors.toList())
             : Collections.emptyList();
 
-    return new BookDetailDTO(
-        book.getId(),
-        book.getTitle(),
-        book.getPrice(),
-        book.getDiscount(),
-        book.getDescription(),
-        book.getSlug(),
-        book.getNumberOfPages(),
-        book.getPublicationDate().format(dateFormatter),
-        book.getWeight(),
-        book.getWidth(),
-        book.getLength(),
-        book.getThickness(),
-        book.getStock(),
-        book.getStatus(),
-        book.getCreatedAt() != null ? book.getCreatedAt().format(dateTimeFormatter) : null,
-        authorDTO,
-        publisherDTO,
-        categoryDTO,
-        imageDTOs);
+    BookDetailDTO detail =
+        new BookDetailDTO(
+            book.getId(),
+            book.getTitle(),
+            book.getPrice(),
+            book.getDiscount(),
+            book.getDescription(),
+            book.getSlug(),
+            book.getNumberOfPages(),
+            book.getPublicationDate().format(dateFormatter),
+            book.getWeight(),
+            book.getWidth(),
+            book.getLength(),
+            book.getThickness(),
+            book.getStock(),
+            book.getStatus(),
+            book.getCreatedAt() != null ? book.getCreatedAt().format(dateTimeFormatter) : null,
+            authorDTO,
+            publisherDTO,
+            categoryDTO,
+            imageDTOs,
+            null);
+    AppliedDiscount applied = promotionService.discountFor(book);
+    detail.setDiscount(applied.discount());
+    detail.setPromotionName(applied.promotionName());
+    return detail;
   }
 
   // lấy sách theo id
@@ -510,7 +539,8 @@ public class BookService {
         authorDTO,
         publisherDTO,
         categoryDTO,
-        imageDTOs);
+        imageDTOs,
+        null);
   }
 
   // tạo sách

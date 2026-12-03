@@ -27,4 +27,6 @@ public class BookDetailDTO {
   private CategoryDTO category;
 
   private List<ImageBookDTO> images;
+
+  private String promotionName; // chương trình khuyến mãi đang áp (trang khách hàng)
 }

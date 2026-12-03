@@ -112,10 +112,13 @@ public class AdvancedFilter<T> {
       return item -> true;
     }
     boolean or = "OR".equalsIgnoreCase(group.getLogic());
-    return item ->
-        or
-            ? predicates.stream().anyMatch(p -> p.test(item))
-            : predicates.stream().allMatch(p -> p.test(item));
+    Predicate<T> combined =
+        item ->
+            or
+                ? predicates.stream().anyMatch(p -> p.test(item))
+                : predicates.stream().allMatch(p -> p.test(item));
+    // NOT (...): phủ định kết quả của cả nhóm
+    return group.isNot() ? combined.negate() : combined;
   }
 
   private boolean isEffective(SearchCondition condition) {
@@ -258,6 +261,23 @@ public class AdvancedFilter<T> {
       return c;
     }
     return value.toString();
+  }
+
+  /** Lọc + sắp xếp toàn bộ danh sách RAM (không phân trang) - dùng khi xuất Excel. */
+  public List<T> filterAll(List<T> source, AdvancedSearchRequest request, String defaultSortBy) {
+    AdvancedSearchRequest req = request == null ? new AdvancedSearchRequest() : request;
+    List<T> filtered =
+        source.stream()
+            .filter(toPredicate(req.getKeyword(), req.getGroups()))
+            .collect(Collectors.toCollection(ArrayList::new));
+    Comparator<T> comparator = comparator(req.getSortBy(), req.getSortDir());
+    if (comparator == null) {
+      comparator = comparator(defaultSortBy, "desc");
+    }
+    if (comparator != null) {
+      filtered.sort(comparator);
+    }
+    return filtered;
   }
 
   /** Lọc + sắp xếp + phân trang trên danh sách RAM. */

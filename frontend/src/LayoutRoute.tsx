@@ -30,6 +30,8 @@ import ImportReceiptPage from "./pages/admin/ImportReceiptPage";
 import AddImportReceiptPage from "./pages/admin/AddImportReceiptPage";
 import StatisticsPage from "./pages/admin/StatisticsPage";
 import SupplierPage from "./pages/admin/SupplierPage";
+import PromotionPage from "./pages/admin/PromotionPage";
+import VoucherPage from "./pages/admin/VoucherPage";
 import ExportReceiptPage from "./pages/admin/ExportReceiptPage";
 import AddExportReceiptPage from "./pages/admin/AddExportReceiptPage";
 import InventoryPage from "./pages/admin/InventoryPage";
@@ -437,6 +439,30 @@ function LayoutRoute() {
             redirectPath="/admin/login"
           >
             <StatisticsPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/promotions"
+        element={
+          <PrivateRoute
+            type="admin"
+            allowedRoles={[0, 1, 2]}
+            redirectPath="/admin/login"
+          >
+            <PromotionPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/admin/vouchers"
+        element={
+          <PrivateRoute
+            type="admin"
+            allowedRoles={[0, 1, 2]}
+            redirectPath="/admin/login"
+          >
+            <VoucherPage />
           </PrivateRoute>
         }
       />

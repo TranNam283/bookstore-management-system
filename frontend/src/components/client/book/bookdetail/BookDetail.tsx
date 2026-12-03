@@ -94,6 +94,11 @@ function BookDetail({ book }: Props) {
                     <p className="text-white p-1.5 bg-[#C62028] rounded-sm font-semibold">
                       -{Math.floor((book.discount / book.price) * 100)}%
                     </p>
+                    {book.promotionName && (
+                      <p className="rounded-sm border border-[#C62028] px-1.5 py-1 text-[0.85rem] font-medium text-[#C62028]">
+                        Khuyến mãi: {book.promotionName}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <h3 className="font-medium text-[#C62028]">

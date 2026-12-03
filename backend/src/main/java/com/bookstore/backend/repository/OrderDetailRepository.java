@@ -11,6 +11,8 @@ import org.springframework.stereotype.Repository;
 public interface OrderDetailRepository extends JpaRepository<OrderDetail, String> {
   boolean existsByBook(Book book);
 
+  boolean existsByPromotion_Id(String promotionId);
+
   @Query(
       """
                 SELECT SUM(od.quantity)

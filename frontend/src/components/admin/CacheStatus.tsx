@@ -23,7 +23,7 @@ const LABEL: Record<string, string> = {
 const fetcher = (url: string) => axios.get(url).then((res) => res.data);
 
 /**
- * Hiển thị phiên dữ liệu RAM (15 phút): thời điểm nạp, thời gian còn lại, nút đọc lại database.
+ * Hiển thị phiên dữ liệu RAM (10 phút): thời điểm nạp, thời gian còn lại, nút đọc lại database.
  */
 function CacheStatus() {
   const base = import.meta.env.VITE_BACKEND_URL;

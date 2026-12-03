@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { printInvoice } from "../../../utils/printInvoice";
+import { downloadReport } from "../../../utils/download";
 import Badge from "../ui/Badge";
 import PageHeader from "../ui/PageHeader";
 import { ORDER_STATUS_TONE } from "../../../utils/labels";
@@ -66,6 +67,8 @@ function Order() {
       { key: "total", label: "Tổng tiền", type: "number" },
       { key: "subtotal", label: "Tiền trước giảm", type: "number" },
       { key: "discountTotal", label: "Tiền giảm", type: "number" },
+      { key: "voucherDiscount", label: "Giảm voucher", type: "number" },
+      { key: "voucherCode", label: "Mã voucher", type: "text" },
       { key: "totalQuantity", label: "Số cuốn", type: "number" },
       { key: "createdAt", label: "Ngày đặt", type: "date" },
       { key: "confirmedAt", label: "Ngày xác nhận", type: "date" },
@@ -210,7 +213,23 @@ function Order() {
         title={`Hóa đơn bán hàng (${formatNumber(total)})`}
         breadcrumb={[{ label: "Bán hàng" }, { label: "Hóa đơn" }]}
         subtitle="Chọn một hóa đơn để xem chi tiết từng món, lịch sử xử lý và in hóa đơn. Phím ↑/↓ để chuyển nhanh."
-        actions={<InputSearch />}
+        actions={
+          <>
+            <InputSearch />
+            <button
+              type="button"
+              onClick={() =>
+                downloadReport("/api/report/orders/excel", { method: "post", body: { ...request, page: 1 } }).catch(() =>
+                  toast.error("Không xuất được file Excel"),
+                )
+              }
+              className="rounded border border-gray-300 bg-white px-3 py-[6px] text-[13px] hover:bg-gray-50"
+              title="Ghi danh sách hóa đơn theo bộ lọc hiện tại ra file Excel"
+            >
+              Xuất Excel
+            </button>
+          </>
+        }
       />
     <div className="p-2 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -276,7 +295,12 @@ function Order() {
                       <td className="uppercase">{order.paymethod}</td>
                       <td className="num">{order.totalQuantity}</td>
                       <td className="num">{formatNumber(order.subtotal)}</td>
-                      <td className="num text-red-600">{order.discountTotal ? `-${formatNumber(order.discountTotal)}` : "0"}</td>
+                      <td className="num text-red-600" title={order.voucherCode ? `Giảm SP ${formatNumber(order.discountTotal)} + voucher ${order.voucherCode} ${formatNumber(order.voucherDiscount)}` : undefined}>
+                        {(order.discountTotal ?? 0) + (order.voucherDiscount ?? 0)
+                          ? `-${formatNumber((order.discountTotal ?? 0) + (order.voucherDiscount ?? 0))}`
+                          : "0"}
+                        {order.voucherCode && <span className="ml-1 rounded bg-red-50 px-1 text-[10.5px] font-semibold">V</span>}
+                      </td>
                       <td className="num font-semibold">{formatNumber(order.total)}</td>
                       <td>{order.staffName ?? <span className="text-gray-400">-</span>}</td>
                       <td>
@@ -298,7 +322,11 @@ function Order() {
                     <td colSpan={6}>Tổng {formatNumber(summary.count)} hóa đơn (theo bộ lọc)</td>
                     <td className="num">{formatNumber(summary.totalQuantity)}</td>
                     <td className="num">{formatNumber(summary.subtotal)}</td>
-                    <td className="num">{summary.discountTotal ? `-${formatNumber(summary.discountTotal)}` : "0"}</td>
+                    <td className="num">
+                      {(summary.discountTotal ?? 0) + (summary.voucherDiscount ?? 0)
+                        ? `-${formatNumber((summary.discountTotal ?? 0) + (summary.voucherDiscount ?? 0))}`
+                        : "0"}
+                    </td>
                     <td className="num">{formatNumber(summary.total)}</td>
                     <td colSpan={2}></td>
                   </tr>
@@ -314,13 +342,26 @@ function Order() {
           <div className="px-3 py-2 border-b border-gray-200 bg-[#f7f8fa] flex items-center justify-between">
             <b>Chi tiết hóa đơn {selected ? `#${selected.orderCode}` : ""}</b>
             {selected && (
-              <button
-                type="button"
-                onClick={() => printInvoice(selected)}
-                className="rounded border border-gray-300 bg-white px-2 py-[2px] text-[12px] hover:bg-gray-100"
-              >
-                🖨 In hóa đơn
-              </button>
+              <span className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => printInvoice(selected)}
+                  className="rounded border border-gray-300 bg-white px-2 py-[2px] text-[12px] hover:bg-gray-100"
+                >
+                  🖨 In hóa đơn
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadReport(`/api/report/invoice/${selected.id}/pdf`, { open: true }).catch(() =>
+                      toast.error("Không xuất được PDF"),
+                    )
+                  }
+                  className="rounded border border-gray-300 bg-white px-2 py-[2px] text-[12px] hover:bg-gray-100"
+                >
+                  Xuất PDF
+                </button>
+              </span>
             )}
           </div>
           {selected ? (
@@ -411,7 +452,12 @@ function Order() {
                               loading="lazy"
                             />
                           )}
-                          <span className="max-w-[150px]">{item.title}</span>
+                          <span className="max-w-[150px]">
+                            {item.title}
+                            {item.promotionName && (
+                              <span className="block text-[11px] font-medium text-emerald-700">KM: {item.promotionName}</span>
+                            )}
+                          </span>
                         </div>
                       </td>
                       <td className="num">{item.quantity}</td>
@@ -429,9 +475,17 @@ function Order() {
                     <td className="num">{formatMoney(selected.subtotal)}</td>
                   </tr>
                   <tr>
-                    <td colSpan={4}>Giảm giá</td>
+                    <td colSpan={4}>Giảm giá sản phẩm (khuyến mãi)</td>
                     <td className="num text-red-600">{selected.discountTotal ? `-${formatMoney(selected.discountTotal)}` : formatMoney(0)}</td>
                   </tr>
+                  {selected.voucherCode && (
+                    <tr>
+                      <td colSpan={4}>
+                        Voucher <b>{selected.voucherCode}</b>
+                      </td>
+                      <td className="num text-red-600">-{formatMoney(selected.voucherDiscount)}</td>
+                    </tr>
+                  )}
                   <tr>
                     <td colSpan={4}>Tổng thanh toán</td>
                     <td className="num text-[#C62028]">{formatMoney(selected.total)}</td>

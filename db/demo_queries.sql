@@ -345,3 +345,148 @@ JOIN orderdetail d ON d.order_id = o.id
 JOIN book b ON b.id = d.book_id
 WHERE o.user_id = (SELECT u.id FROM user u WHERE u.role = 3 AND EXISTS (SELECT 1 FROM orders x WHERE x.user_id = u.id) ORDER BY u.created_at LIMIT 1)
 ORDER BY o.created_at DESC, b.title;
+
+-- =====================================================================
+-- 12. KHUYẾN MÃI & VOUCHER (V6)
+-- =====================================================================
+
+-- 12a. Chương trình khuyến mãi + trạng thái tại thời điểm hiện tại
+SELECT p.code, p.name, p.discount_type, p.discount_value, p.max_discount, p.scope,
+       p.start_at, p.end_at,
+       CASE WHEN NOW() > p.end_at THEN 'Đã kết thúc'
+            WHEN p.status <> 1 THEN 'Tạm dừng'
+            WHEN NOW() < p.start_at THEN 'Sắp diễn ra'
+            ELSE 'Đang chạy' END AS trang_thai
+FROM promotion p
+ORDER BY p.start_at DESC;
+
+-- 12b. Sách được áp dụng của chương trình theo thể loại (quan hệ n - n qua promotion_category)
+SELECT p.code, TRIM(c.name) AS the_loai, b.title, b.price,
+       LEAST(ROUND(b.price * p.discount_value / 100), COALESCE(p.max_discount, b.price)) AS giam_km,
+       b.price - LEAST(ROUND(b.price * p.discount_value / 100), COALESCE(p.max_discount, b.price)) AS gia_sau_km
+FROM promotion p
+JOIN promotion_category pc ON pc.promotion_id = p.id
+JOIN category c ON c.id = pc.category_id
+JOIN book b ON b.category_id = c.id
+WHERE p.code = 'KM-GS2026';
+
+-- 12c. Hiệu quả từng chương trình: số đơn, số cuốn, tiền đã giảm, doanh thu dòng hàng
+SELECT p.code, p.name,
+       COUNT(DISTINCT d.order_id) AS so_don,
+       COALESCE(SUM(d.quantity), 0) AS so_cuon,
+       COALESCE(SUM(d.discount_amount), 0) AS tien_da_giam,
+       COALESCE(SUM(d.line_total), 0) AS doanh_thu
+FROM promotion p
+LEFT JOIN orderdetail d ON d.promotion_id = p.id
+LEFT JOIN orders o ON o.id = d.order_id AND o.status IN (1, 2, 3)
+GROUP BY p.id, p.code, p.name
+ORDER BY tien_da_giam DESC;
+
+-- 12d. Voucher: đã dùng / tổng lượt, còn lại, tổng tiền đã giảm
+SELECT v.code, v.name, v.used_count, v.usage_limit, v.usage_limit - v.used_count AS con_lai,
+       COALESCE(SUM(u.discount_amount), 0) AS tong_giam
+FROM voucher v LEFT JOIN voucher_usage u ON u.voucher_id = v.id
+GROUP BY v.id, v.code, v.name, v.used_count, v.usage_limit
+ORDER BY tong_giam DESC;
+
+-- 12e. Lịch sử dùng mã SALE50K: hóa đơn nào, khách nào, giảm bao nhiêu
+SELECT o.order_code, u.fullname AS khach_hang, vu.used_at, vu.discount_amount, o.total
+FROM voucher_usage vu
+JOIN voucher v ON v.id = vu.voucher_id
+JOIN orders o ON o.id = vu.order_id
+JOIN user u ON u.id = vu.user_id
+WHERE v.code = 'SALE50K'
+ORDER BY vu.used_at DESC;
+
+-- 12f. Kiểm tra: tổng thanh toán = SUM(thành tiền từng dòng) - giảm voucher (rỗng là đúng)
+SELECT o.order_code, o.total, SUM(d.line_total) - o.voucher_discount AS tinh_lai
+FROM orders o JOIN orderdetail d ON d.order_id = o.id
+GROUP BY o.id, o.order_code, o.total, o.voucher_discount
+HAVING ABS(o.total - (SUM(d.line_total) - o.voucher_discount)) > 0.01;
+
+-- =====================================================================
+-- 13. BẢNG THỐNG KÊ ĐÚNG MẪU TRÊN BẢNG (SUM + CASE WHEN = "xoay" hàng thành cột)
+--     Doanh thu = hóa đơn giao thành công (status = 3)
+-- =====================================================================
+
+-- 13b. Năm 2026: Tổng thu (HĐ) / Tổng chi (phiếu nhập) / Lợi nhuận theo quý + TC
+SELECT 'Tổng thu (HĐ)' AS dong,
+       SUM(CASE WHEN QUARTER(created_at) = 1 THEN total ELSE 0 END) AS Q1,
+       SUM(CASE WHEN QUARTER(created_at) = 2 THEN total ELSE 0 END) AS Q2,
+       SUM(CASE WHEN QUARTER(created_at) = 3 THEN total ELSE 0 END) AS Q3,
+       SUM(CASE WHEN QUARTER(created_at) = 4 THEN total ELSE 0 END) AS Q4,
+       SUM(total) AS TC
+FROM orders WHERE status = 3 AND YEAR(created_at) = 2026
+UNION ALL
+SELECT 'Tổng chi (PNH)',
+       SUM(CASE WHEN QUARTER(created_at) = 1 THEN total_amount ELSE 0 END),
+       SUM(CASE WHEN QUARTER(created_at) = 2 THEN total_amount ELSE 0 END),
+       SUM(CASE WHEN QUARTER(created_at) = 3 THEN total_amount ELSE 0 END),
+       SUM(CASE WHEN QUARTER(created_at) = 4 THEN total_amount ELSE 0 END),
+       SUM(total_amount)
+FROM import_receipt WHERE status = 1 AND YEAR(created_at) = 2026
+UNION ALL
+SELECT 'Lợi nhuận (thu - chi)', t.Q1 - c.Q1, t.Q2 - c.Q2, t.Q3 - c.Q3, t.Q4 - c.Q4, t.TC - c.TC
+FROM (SELECT SUM(CASE WHEN QUARTER(created_at) = 1 THEN total ELSE 0 END) Q1,
+             SUM(CASE WHEN QUARTER(created_at) = 2 THEN total ELSE 0 END) Q2,
+             SUM(CASE WHEN QUARTER(created_at) = 3 THEN total ELSE 0 END) Q3,
+             SUM(CASE WHEN QUARTER(created_at) = 4 THEN total ELSE 0 END) Q4, SUM(total) TC
+      FROM orders WHERE status = 3 AND YEAR(created_at) = 2026) t,
+     (SELECT SUM(CASE WHEN QUARTER(created_at) = 1 THEN total_amount ELSE 0 END) Q1,
+             SUM(CASE WHEN QUARTER(created_at) = 2 THEN total_amount ELSE 0 END) Q2,
+             SUM(CASE WHEN QUARTER(created_at) = 3 THEN total_amount ELSE 0 END) Q3,
+             SUM(CASE WHEN QUARTER(created_at) = 4 THEN total_amount ELSE 0 END) Q4, SUM(total_amount) TC
+      FROM import_receipt WHERE status = 1 AND YEAR(created_at) = 2026) c;
+
+-- 13c. Tổng tiền hóa đơn theo nhân viên và năm (2024, 2025, 2026, TC) + dòng TC (WITH ROLLUP)
+SELECT COALESCE(u.fullname, 'TC') AS nhan_vien,
+       SUM(CASE WHEN YEAR(o.created_at) = 2024 THEN o.total ELSE 0 END) AS `2024`,
+       SUM(CASE WHEN YEAR(o.created_at) = 2025 THEN o.total ELSE 0 END) AS `2025`,
+       SUM(CASE WHEN YEAR(o.created_at) = 2026 THEN o.total ELSE 0 END) AS `2026`,
+       SUM(o.total) AS TC
+FROM orders o JOIN user u ON u.id = o.staff_id
+WHERE o.status = 3
+GROUP BY u.fullname WITH ROLLUP;
+
+-- 13d. Tổng tiền hóa đơn theo sản phẩm và quý năm 2026, sắp theo TC (top), kèm dòng TC
+SELECT COALESCE(b.title, 'TC') AS san_pham,
+       SUM(CASE WHEN QUARTER(o.created_at) = 1 THEN d.line_total ELSE 0 END) AS Q1,
+       SUM(CASE WHEN QUARTER(o.created_at) = 2 THEN d.line_total ELSE 0 END) AS Q2,
+       SUM(CASE WHEN QUARTER(o.created_at) = 3 THEN d.line_total ELSE 0 END) AS Q3,
+       SUM(CASE WHEN QUARTER(o.created_at) = 4 THEN d.line_total ELSE 0 END) AS Q4,
+       SUM(d.line_total) AS TC
+FROM orders o
+JOIN orderdetail d ON d.order_id = o.id
+JOIN book b ON b.id = d.book_id
+WHERE o.status = 3 AND YEAR(o.created_at) = 2026
+GROUP BY b.title WITH ROLLUP
+ORDER BY b.title IS NULL, TC DESC;
+
+-- 13d'. Top 1 sản phẩm từng quý năm 2026 (window function)
+SELECT CONCAT('Q', quy) AS quy, san_pham, tong_tien
+FROM (SELECT QUARTER(o.created_at) AS quy, b.title AS san_pham,
+             SUM(d.line_total) AS tong_tien,
+             RANK() OVER (PARTITION BY QUARTER(o.created_at) ORDER BY SUM(d.line_total) DESC) AS hang
+      FROM orders o JOIN orderdetail d ON d.order_id = o.id JOIN book b ON b.id = d.book_id
+      WHERE o.status = 3 AND YEAR(o.created_at) = 2026
+      GROUP BY QUARTER(o.created_at), b.id, b.title) t
+WHERE hang = 1
+ORDER BY quy;
+
+-- 13e. Tương tự: tổng tiền hóa đơn theo khách hàng và quý năm 2026 (top 10)
+SELECT u.fullname AS khach_hang, u.email,
+       SUM(CASE WHEN QUARTER(o.created_at) = 1 THEN o.total ELSE 0 END) AS Q1,
+       SUM(CASE WHEN QUARTER(o.created_at) = 2 THEN o.total ELSE 0 END) AS Q2,
+       SUM(CASE WHEN QUARTER(o.created_at) = 3 THEN o.total ELSE 0 END) AS Q3,
+       SUM(CASE WHEN QUARTER(o.created_at) = 4 THEN o.total ELSE 0 END) AS Q4,
+       SUM(o.total) AS TC
+FROM orders o JOIN user u ON u.id = o.user_id
+WHERE o.status = 3 AND YEAR(o.created_at) = 2026
+GROUP BY u.id, u.fullname, u.email
+ORDER BY TC DESC
+LIMIT 10;
+
+-- 13a. Tổng tiền hóa đơn từ ngày a đến ngày b
+SELECT COUNT(*) AS so_hoa_don, SUM(total) AS tong_tien
+FROM orders
+WHERE status = 3 AND created_at >= '2026-01-01' AND created_at < '2026-12-04';

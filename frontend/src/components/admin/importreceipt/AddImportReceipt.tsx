@@ -7,6 +7,9 @@ import useAddImportReceipt from "../../../hooks/admin/useAddImportReceipt";
 import useSuppliers from "../../../hooks/admin/useSuppliers";
 import type { Book } from "../../../types/type";
 import { formatMoney, formatNumber } from "../../../utils/format";
+import axios from "axios";
+import { adminAuthHeader } from "../../../utils/adminAuth";
+import { downloadReport } from "../../../utils/download";
 
 type Line = { bookId: string; quantity: number; importPrice: number };
 
@@ -24,6 +27,32 @@ function AddImportReceipt() {
   const { suppliers } = useSuppliers();
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<Line[]>([{ bookId: "", quantity: 10, importPrice: 0 }]);
+  const [excelErrors, setExcelErrors] = useState<{ row: number; message: string }[]>([]);
+  const [readingExcel, setReadingExcel] = useState(false);
+
+  // Đọc file Excel (.xls / .xlsx) -> điền sẵn các dòng phiếu nhập (chưa lưu, kiểm tra lại rồi bấm Lưu)
+  const handleExcel = async (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    setReadingExcel(true);
+    try {
+      const res = await axios.post(`${import.meta.env.VITE_BACKEND_URL}/api/import-receipt/parse-excel`, fd, {
+        headers: adminAuthHeader(),
+      });
+      const merged = new Map<string, Line>();
+      for (const l of res.data.lines as Line[]) {
+        const prev = merged.get(l.bookId);
+        merged.set(l.bookId, prev ? { ...prev, quantity: prev.quantity + l.quantity } : { bookId: l.bookId, quantity: l.quantity, importPrice: l.importPrice });
+      }
+      if (merged.size) setLines([...merged.values()]);
+      setExcelErrors(res.data.errors ?? []);
+      toast.success(`Đã đọc ${merged.size} sách từ file Excel${res.data.errors?.length ? `, ${res.data.errors.length} dòng lỗi` : ""}`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Không đọc được file Excel");
+    } finally {
+      setReadingExcel(false);
+    }
+  };
 
   const bookOptions = useMemo(
     () => books.filter((b) => !publisherId || b.publisher?.id === publisherId),
@@ -111,6 +140,40 @@ function AddImportReceipt() {
           Ghi chú
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={255} className={inputClass} />
         </label>
+      </div>
+
+      <div className="bg-white border border-gray-300 px-3 py-2 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold">Đọc từ file Excel (.xls, .xlsx):</span>
+          <input
+            type="file"
+            accept=".xls,.xlsx"
+            disabled={readingExcel}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleExcel(f);
+              e.target.value = "";
+            }}
+            className="text-[12.5px]"
+          />
+          <button
+            type="button"
+            onClick={() => downloadReport("/api/report/template/import-receipt").catch(() => toast.error("Không tải được file mẫu"))}
+            className="text-blue-700 hover:underline"
+          >
+            Tải file mẫu
+          </button>
+          <span className="text-[12px] text-gray-500">Cột A: mã hoặc tên sách · B: số lượng · C: giá nhập / cuốn</span>
+        </div>
+        {excelErrors.length > 0 && (
+          <ul className="text-[12px] text-red-600">
+            {excelErrors.map((er) => (
+              <li key={er.row}>
+                Dòng {er.row}: {er.message}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="bg-white border border-gray-300">

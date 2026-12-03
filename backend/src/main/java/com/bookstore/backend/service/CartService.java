@@ -27,16 +27,19 @@ public class CartService {
   private final CartItemRepository cartItemRepository;
   private final BookRepository bookRepository;
   private final UserRepository userRepository;
+  private final PromotionService promotionService;
 
   public CartService(
       CartRepository cartRepository,
       CartItemRepository cartItemRepository,
       BookRepository bookRepository,
-      UserRepository userRepository) {
+      UserRepository userRepository,
+      PromotionService promotionService) {
     this.cartRepository = cartRepository;
     this.cartItemRepository = cartItemRepository;
     this.bookRepository = bookRepository;
     this.userRepository = userRepository;
+    this.promotionService = promotionService;
   }
 
   // lấy giỏ hàng của customer dựa vào user id
@@ -61,7 +64,8 @@ public class CartService {
                                 .map(ImageBook::getImage)
                                 .collect(Collectors.toList()))
                         .price(item.getBook().getPrice())
-                        .discount(item.getBook().getDiscount())
+                        // giảm giá hiện hành: giảm riêng của sách hoặc khuyến mãi đang chạy
+                        .discount(promotionService.discountFor(item.getBook()).discount())
                         .stock(item.getBook().getStock())
                         .quantity(item.getQuantity())
                         .build())

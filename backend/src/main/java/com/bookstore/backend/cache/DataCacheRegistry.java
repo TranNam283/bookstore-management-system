@@ -16,7 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Quản lý tất cả danh sách cache trên RAM (phiên làm việc 15 phút).
+ * Quản lý tất cả danh sách cache trên RAM (phiên làm việc 10 phút, đề bài cho phép 5' - 10').
  *
  * <p>Mỗi service đăng ký một danh sách kèm hàm đọc database. Khi dữ liệu thay đổi, service gọi
  * {@link #invalidate(String...)} để lần truy cập sau đọc lại database.
@@ -30,7 +30,7 @@ public class DataCacheRegistry {
 
   @Autowired
   public DataCacheRegistry(
-      @Value("${app.cache.ttl-minutes:15}") long ttlMinutes,
+      @Value("${app.cache.ttl-minutes:10}") long ttlMinutes,
       ObjectProvider<PlatformTransactionManager> transactionManager) {
     this.ttl = Duration.ofMinutes(ttlMinutes);
     PlatformTransactionManager manager = transactionManager.getIfAvailable();
@@ -44,7 +44,7 @@ public class DataCacheRegistry {
 
   /** Dùng trong unit test: không có transaction manager. */
   public DataCacheRegistry() {
-    this.ttl = Duration.ofMinutes(15);
+    this.ttl = Duration.ofMinutes(10);
     this.readOnlyTx = null;
   }
 

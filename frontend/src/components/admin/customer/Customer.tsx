@@ -22,6 +22,7 @@ import PageHeader from "../ui/PageHeader";
 import KpiStrip from "../ui/KpiStrip";
 import Badge from "../ui/Badge";
 import useAdminRole from "../../../hooks/admin/useAdminRole";
+import { downloadReport } from "../../../utils/download";
 
 function Customer() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -154,6 +155,13 @@ function Customer() {
         actions={
           <>
             <InputSearch />
+            <button
+              type="button"
+              onClick={() => downloadReport("/api/report/customers/excel").catch(() => toast.error("Không xuất được file Excel"))}
+              className="rounded border border-gray-300 bg-white px-3 py-[6px] text-[13px] hover:bg-gray-50"
+            >
+              Xuất Excel
+            </button>
             {isAdmin && (
               <Link
                 to={"/admin/add-customer"}

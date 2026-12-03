@@ -47,6 +47,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V3__du_lieu_mau_thong_ke.sql"
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V4__kho_hang_nha_cung_cap_lich_su.sql"
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V5__vai_tro_nhan_vien.sql"
+mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V6__khuyen_mai_voucher.sql"
 ```
 
 | File | Nội dung |
@@ -55,6 +56,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 | V3 | Dữ liệu mẫu (227 đơn 01/2025 – 11/2026, 34 phiếu nhập, nhân viên, khách hàng) |
 | V4 | Nhà cung cấp, phiếu xuất kho, thẻ kho (`stock_movement`), lịch sử trạng thái hóa đơn, hủy phiếu nhập |
 | V5 | Vai trò nhân viên (0 quản trị, 1 bán hàng, 2 kho), thêm tài khoản quản trị và nhân viên kho để demo |
+| V6 | Khuyến mãi (`promotion`, `promotion_category`, `promotion_book`), voucher (`voucher`, `voucher_usage`), `orders.voucher_*`, `orderdetail.promotion_id`; dữ liệu mẫu 4 chương trình, 5 voucher |
 
 > PowerShell không hỗ trợ `mysql ... < file.sql`, vì vậy dùng `-e "source đường/dẫn.sql"` (đường dẫn dùng dấu `/`).
 
@@ -187,11 +189,16 @@ Các bảng/cột quan trọng để giải thích:
 
 | Yêu cầu | Ở đâu |
 |---|---|
-| Cache danh sách trên RAM, phiên 15 phút | Backend: `cache/ListCache`, `cache/DataCacheRegistry`; header admin hiện *"Phiên dữ liệu RAM 15': còn X phút"*, bấm để xem số lần đọc database; nút **Làm mới dữ liệu** |
+| Cache danh sách trên RAM, phiên 10 phút (đề cho phép 5' → 10') | Backend: `cache/ListCache`, `cache/DataCacheRegistry`; header admin hiện *"Phiên dữ liệu RAM 10': còn X phút"*, bấm để xem số lần đọc database; nút **Làm mới dữ liệu** |
 | Tìm kiếm không query lại database | Tìm kiếm, sắp xếp, phân trang, thống kê đều chạy trên danh sách RAM; thêm/sửa dữ liệu thì danh sách liên quan tự nạp lại |
-| Tìm kiếm nâng cao >, <, =, ≥, ≤ + AND/OR | Khung **Tìm kiếm nâng cao** ở trang Đơn hàng, Sách, Khách hàng, Phiếu nhập (nhóm nối bằng AND, trong nhóm chọn AND/OR); có nút mẫu *"(1tr–2tr) AND (HCM OR HN)"* |
+| Tìm kiếm nâng cao >, <, =, ≥, ≤, <> + AND / OR / NOT | Khung **Tìm kiếm nâng cao** ở trang Đơn hàng, Sách, Khách hàng, Phiếu nhập, Khuyến mãi, Voucher (nhóm nối bằng AND, trong nhóm chọn AND/OR, ô **NOT** phủ định cả nhóm); có nút mẫu *"(1tr–2tr) AND (HCM OR HN)"* |
 | Giao diện tập trung dữ liệu | Bảng gọn, nhiều dòng (20/50/100), cột số căn phải, dòng tổng cuối bảng, bấm tiêu đề cột để sắp xếp |
 | Main–sub form hóa đơn | Trang **Đơn hàng**: danh sách bên trái, chi tiết bên phải; phím ↑/↓ để chuyển đơn; đổi trạng thái ngay tại chỗ. Trang **Phiếu nhập** cùng bố cục |
+| **Bảng thống kê đúng mẫu trên bảng** | **Báo cáo thống kê → Bảng thống kê theo mẫu**: a) tổng tiền từ ngày a đến ngày b; b) Thu – Chi – Lợi nhuận × Q1–Q4 + TC; c) nhân viên × năm; d) sản phẩm × quý (**top quý**, ô ★); tương tự khách hàng × quý / năm. SQL đối chiếu: `db/demo_queries.sql` mục 13 |
+| Đọc / ghi file Excel | **Xuất Excel** ở mỗi bảng thống kê, trang Hóa đơn (theo bộ lọc), Sách, Khách hàng; **Đọc từ file Excel** ở Lập phiếu nhập và **Nhập từ Excel** ở trang Sách (có file mẫu) – đọc được .xls và .xlsx |
+| Lập báo cáo → in ấn, xuất PDF | **Xem & in PDF** / **Tải PDF** ở mỗi bảng thống kê; **Xuất PDF** hóa đơn; **Xem & in PDF** phiếu nhập (font tiếng Việt nhúng sẵn) |
+| Khuyến mãi | **Khuyến mãi → Chương trình khuyến mãi**: giảm %/số tiền cho mọi sách, theo thể loại hoặc sách chỉ định, có thời gian; trạng thái Đang chạy / Sắp diễn ra / Đã kết thúc / Tạm dừng; hiệu quả (số đơn, tiền giảm, doanh thu). Giá trang khách và giỏ hàng tự áp khuyến mãi |
+| Voucher | **Khuyến mãi → Voucher**: mã giảm giá cả hóa đơn, đơn tối thiểu, tổng lượt, số lần mỗi khách, hạn dùng; lịch sử dùng mã. Khách nhập mã ở trang thanh toán; hủy đơn hoàn lượt |
 | Thống kê theo thời gian (ngày/tuần/tháng/quý/năm) | **Báo cáo thống kê → Tổng tiền hóa đơn theo thời gian** (đánh dấu kỳ bán tốt nhất) |
 | Doanh thu 12 tháng gần nhất | **Tổng quan**: trục ghi rõ tháng + năm (T12 / 2025 …), vạch chia năm, tổng từng năm |
 | Top bán chạy | **Tổng quan → Top bán chạy**: lọc theo Ngày / Tuần / Tháng / Quý / Năm, nút ◀ ▶ chuyển kỳ, so với kỳ trước, cảnh báo tồn kho; xếp hạng thể loại bên cạnh |
@@ -211,12 +218,14 @@ Các bảng/cột quan trọng để giải thích:
 
 **Chứng minh cache khi demo:** bật log SQL (`spring.jpa.show-sql=true` đang bật sẵn), tìm kiếm/thống kê nhiều lần → console backend không in thêm câu `select ... from orders`; bấm **Làm mới dữ liệu** hoặc đổi trạng thái đơn → in lại đúng một lượt.
 
-**Nếu sửa trực tiếp trong database** (Workbench) thì web vẫn hiện số cũ tối đa 15 phút, vì đó là cơ chế phiên RAM theo yêu cầu. Bấm **Làm mới dữ liệu** để đọc lại ngay.
+**Nếu sửa trực tiếp trong database** (Workbench) thì web vẫn hiện số cũ tối đa 10 phút, vì đó là cơ chế phiên RAM theo yêu cầu. Bấm **Làm mới dữ liệu** để đọc lại ngay.
+
+Tài liệu ôn tập: **`docs/VE_CSDL.md`** (vẽ CSDL ra giấy) và **`docs/ON_TAP_VAN_DAP.md`** (kịch bản demo, code ở đâu, câu hỏi thường gặp, bài luyện code lại thống kê).
 
 ## 6. Kiểm thử
 
 ```powershell
-cd backend;  .\mvnw.cmd spotless:apply; .\mvnw.cmd test     # 447 test
+cd backend;  .\mvnw.cmd spotless:apply; .\mvnw.cmd test     # 474 test
 cd frontend; npm run lint; npm run build
 ```
 

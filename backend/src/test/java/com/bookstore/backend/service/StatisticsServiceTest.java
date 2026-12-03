@@ -348,6 +348,101 @@ class StatisticsServiceTest {
         () -> statisticsService.getSeasonal(GroupBy.YEAR, 1, 10, false));
   }
 
+  // ------------------------------------------------------------ bảng thống kê theo mẫu
+
+  private static List<Double> values(StatisticsService.PivotRow row) {
+    return row.values();
+  }
+
+  // Mẫu b: Thu / Chi / Lợi nhuận x Q1..Q4 + TC của năm 2025
+  @Test
+  void financeTable_shouldMatchBoardLayout() {
+    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "quarter");
+
+    assertEquals(List.of("Q1", "Q2", "Q3", "Q4"), t.columns());
+    assertEquals(3, t.rows().size());
+    StatisticsService.PivotRow revenue = t.rows().get(0);
+    StatisticsService.PivotRow cost = t.rows().get(1);
+    StatisticsService.PivotRow profit = t.rows().get(2);
+    assertEquals(List.of(400_000d, 500_000d, 0d, 200_000d), values(revenue));
+    assertEquals(1_100_000d, revenue.total());
+    assertEquals(List.of(150_000d, 100_000d, 0d, 0d), values(cost));
+    assertEquals(List.of(250_000d, 400_000d, 0d, 200_000d), values(profit));
+    assertEquals(850_000d, profit.total());
+  }
+
+  // Mẫu c: nhân viên x năm, sắp theo TC, có dòng TC
+  @Test
+  void staffTable_shouldGroupByStaffAndYear() {
+    StatisticsService.PivotTable t = statisticsService.getStaffTable(2024, 2025);
+
+    assertEquals(List.of("2024", "2025"), t.columns());
+    assertEquals("s1", t.rows().get(0).key());
+    assertEquals(List.of(0d, 600_000d), values(t.rows().get(0)));
+    assertEquals("s2", t.rows().get(1).key());
+    assertEquals("(Chưa ghi nhận nhân viên)", t.rows().get(2).label());
+    assertEquals(List.of(0d, 1_100_000d), t.columnTotals());
+    assertEquals(1_100_000d, t.grandTotal());
+    assertEquals("NV s1", t.topByColumn().get(0).get("label"));
+  }
+
+  // Mẫu d: sản phẩm x quý (top quý); chỉ tính đơn giao thành công
+  @Test
+  void productTable_shouldRankProductsAndTopEachQuarter() {
+    givenSales(
+        sale("A", 3, LocalDate.of(2025, 2, 1), line("it", 3)),
+        sale("B", 3, LocalDate.of(2025, 8, 1), line("hp", 5), line("it", 1)),
+        sale("C", 4, LocalDate.of(2025, 8, 2), line("hp", 9)), // đã hủy
+        sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 9))); // năm khác
+
+    StatisticsService.PivotTable t = statisticsService.getProductTable(2025, "amount", 0);
+    assertEquals(2, t.rows().size());
+    assertEquals("hp", t.rows().get(0).key());
+    assertEquals(List.of(0d, 0d, 500_000d, 0d), values(t.rows().get(0)));
+    assertEquals(List.of(300_000d, 0d, 100_000d, 0d), values(t.rows().get(1)));
+    assertEquals(900_000d, t.grandTotal());
+    // top Q1 = it, top Q3 = hp
+    assertEquals("Q1", t.topByColumn().get(0).get("column"));
+    assertEquals("it", t.topByColumn().get(0).get("key"));
+    assertEquals("hp", t.topByColumn().get(1).get("key"));
+
+    StatisticsService.PivotTable qty = statisticsService.getProductTable(2025, "quantity", 1);
+    assertEquals(5d, qty.rows().get(0).total());
+    assertEquals("Còn lại (1)", qty.rows().get(1).label()); // top 1 + gộp phần còn lại
+    assertEquals(9d, qty.grandTotal());
+  }
+
+  // Tương tự: khách hàng x quý
+  @Test
+  void customerTable_shouldGroupByCustomer() {
+    OrderDTO a = order("C1", 3, 100_000, "2025-01-10", null, 1);
+    a.setAccountEmail("an@gmail.com");
+    a.setFullname("An");
+    OrderDTO b = order("C2", 3, 300_000, "2025-07-10", null, 1);
+    b.setAccountEmail("an@gmail.com");
+    b.setFullname("An");
+    OrderDTO c = order("C3", 3, 250_000, "2025-07-11", null, 1);
+    c.setAccountEmail("binh@gmail.com");
+    c.setFullname("Bình");
+    when(orderService.getCachedOrders()).thenReturn(List.of(a, b, c));
+
+    StatisticsService.PivotTable t = statisticsService.getCustomerTable(2025, "quarter", 0, 0, 0);
+    assertEquals("an@gmail.com", t.rows().get(0).key());
+    assertEquals(List.of(100_000d, 0d, 300_000d, 0d), values(t.rows().get(0)));
+    assertEquals(650_000d, t.grandTotal());
+
+    StatisticsService.PivotTable years =
+        statisticsService.getCustomerTable(0, "year", 2024, 2025, 0);
+    assertEquals(List.of("2024", "2025"), years.columns());
+  }
+
+  @Test
+  void getTable_shouldRejectUnknownType() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> statisticsService.getTable("abc", 2025, null, null, null, null, null));
+  }
+
   @Test
   void invalidInput_shouldThrow() {
     assertEquals(GroupBy.WEEK, GroupBy.from("week"));

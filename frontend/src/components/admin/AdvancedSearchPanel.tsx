@@ -17,7 +17,7 @@ type Props = {
 
 const OPERATOR_LABEL: Record<SearchOperator, string> = {
   "=": "=",
-  "!=": "≠",
+  "!=": "<>",
   ">": ">",
   "<": "<",
   ">=": "≥",
@@ -53,7 +53,8 @@ const describeGroups = (groups: SearchGroup[], fields: SearchField[]) => {
           return `${label} ${OPERATOR_LABEL[c.operator] ?? c.operator} ${value}`;
         });
       if (!conds.length) return "";
-      return conds.length > 1 ? `(${conds.join(` ${g.logic} `)})` : conds[0];
+      const expr = conds.length > 1 ? `(${conds.join(` ${g.logic} `)})` : conds[0];
+      return g.not ? `NOT ${conds.length > 1 ? expr : `(${expr})`}` : expr;
     })
     .filter(Boolean);
   return parts.join(" AND ");
@@ -111,7 +112,7 @@ function AdvancedSearchPanel({ fields, value, onApply, presets = [] }: Props) {
           </span>
         ) : (
           <span className="text-[12px] text-gray-500">
-            Kết hợp điều kiện &gt;, &lt;, =, ≥, ≤ với AND / OR
+            Kết hợp điều kiện &gt;, &lt;, =, ≥, ≤, &lt;&gt; với AND / OR / NOT
           </span>
         )}
         {value.length > 0 && (
@@ -165,6 +166,17 @@ function AdvancedSearchPanel({ fields, value, onApply, presets = [] }: Props) {
                   <option value="AND">AND (thỏa tất cả)</option>
                   <option value="OR">OR (thỏa một)</option>
                 </select>
+                <label
+                  className={`flex items-center gap-1 px-1.5 py-[1px] ${group.not ? "bg-red-50 text-red-700 font-semibold" : "text-gray-600"}`}
+                  title="Phủ định cả nhóm: lấy các dòng KHÔNG thỏa nhóm điều kiện này"
+                >
+                  <input
+                    type="checkbox"
+                    checked={!!group.not}
+                    onChange={(e) => updateGroup(gi, { ...group, not: e.target.checked })}
+                  />
+                  NOT (phủ định nhóm)
+                </label>
                 <button
                   type="button"
                   onClick={() => setDraft((prev) => prev.filter((_, i) => i !== gi))}

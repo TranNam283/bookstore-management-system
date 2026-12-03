@@ -20,4 +20,6 @@ public class OrderDetailDTO {
   private Double subtotal; // tiền trước giảm = quantity * price
   private Double discountAmount; // tiền giảm = quantity * discount
   private Double lineTotal; // thành tiền = subtotal - discountAmount
+  private String promotionId; // chương trình khuyến mãi áp cho dòng này
+  private String promotionName;
 }
