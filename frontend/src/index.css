@@ -355,3 +355,7 @@ span {
   height: 32px !important;
   object-fit: contain;
 }
+.admin-table.order-detail-table img {
+  width: 48px !important;
+  height: 64px !important;
+}

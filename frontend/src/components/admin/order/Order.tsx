@@ -366,7 +366,73 @@ function Order() {
           </div>
           {selected ? (
             <div className="p-3 space-y-2">
-              <div className="grid grid-cols-[110px_1fr] gap-y-[3px]">
+              <table className="admin-table order-detail-table" style={{ fontSize: "15px" }}>
+                <thead>
+                  <tr>
+                    <th>Sách</th>
+                    <th className="num">SL</th>
+                    <th className="num">Đơn giá</th>
+                    <th className="num">Giảm/cuốn</th>
+                    <th className="num">Thành tiền</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selected.items.map((item) => (
+                    <tr key={item.bookId}>
+                      <td className="wrap">
+                        <div className="flex items-center gap-1.5">
+                          {item.images?.[0] && (
+                            <Image
+                              source={`${import.meta.env.VITE_BACKEND_URL}${item.images[0]}`}
+                              alt=""
+                              className="w-8 h-8"
+                              loading="lazy"
+                            />
+                          )}
+                          <span className="max-w-[150px] font-medium">
+                            {item.title}
+                            {item.promotionName && (
+                              <span className="block text-[12px] font-medium text-emerald-700">KM: {item.promotionName}</span>
+                            )}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="num">{item.quantity}</td>
+                      <td className="num">{formatNumber(item.price)}</td>
+                      <td className="num">{formatNumber(item.discount)}</td>
+                      <td className="num font-semibold">
+                        {formatNumber(item.lineTotal ?? item.quantity * (item.price - item.discount))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td colSpan={4}>Tiền trước giảm (SL × Đơn giá)</td>
+                    <td className="num">{formatMoney(selected.subtotal)}</td>
+                  </tr>
+                  <tr>
+                    <td colSpan={4}>Giảm giá sản phẩm (khuyến mãi)</td>
+                    <td className="num text-red-600">
+                      {selected.discountTotal ? `-${formatMoney(selected.discountTotal)}` : formatMoney(0)}
+                    </td>
+                  </tr>
+                  {selected.voucherCode && (
+                    <tr>
+                      <td colSpan={4}>
+                        Voucher <b>{selected.voucherCode}</b>
+                      </td>
+                      <td className="num text-red-600">-{formatMoney(selected.voucherDiscount)}</td>
+                    </tr>
+                  )}
+                  <tr>
+                    <td colSpan={4}>Tổng thanh toán</td>
+                    <td className="num text-[#C62028]">{formatMoney(selected.total)}</td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              <div className="grid grid-cols-[110px_1fr] gap-y-[3px] border-t border-gray-200 pt-2">
                 <span className="text-gray-500">Ngày đặt</span>
                 <span>{formatDateTime(selected.createdAt)}</span>
                 <span className="text-gray-500">Người nhận</span>
@@ -428,70 +494,6 @@ function Order() {
                   )}
                 </span>
               </div>
-
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>Sách</th>
-                    <th className="num">SL</th>
-                    <th className="num">Đơn giá</th>
-                    <th className="num">Giảm/cuốn</th>
-                    <th className="num">Thành tiền</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selected.items.map((item) => (
-                    <tr key={item.bookId}>
-                      <td className="wrap">
-                        <div className="flex items-center gap-1.5">
-                          {item.images?.[0] && (
-                            <Image
-                              source={`${import.meta.env.VITE_BACKEND_URL}${item.images[0]}`}
-                              alt=""
-                              className="w-8 h-8"
-                              loading="lazy"
-                            />
-                          )}
-                          <span className="max-w-[150px]">
-                            {item.title}
-                            {item.promotionName && (
-                              <span className="block text-[11px] font-medium text-emerald-700">KM: {item.promotionName}</span>
-                            )}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="num">{item.quantity}</td>
-                      <td className="num">{formatNumber(item.price)}</td>
-                      <td className="num">{formatNumber(item.discount)}</td>
-                      <td className="num font-semibold">
-                        {formatNumber(item.lineTotal ?? item.quantity * (item.price - item.discount))}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td colSpan={4}>Tiền trước giảm (SL × Đơn giá)</td>
-                    <td className="num">{formatMoney(selected.subtotal)}</td>
-                  </tr>
-                  <tr>
-                    <td colSpan={4}>Giảm giá sản phẩm (khuyến mãi)</td>
-                    <td className="num text-red-600">{selected.discountTotal ? `-${formatMoney(selected.discountTotal)}` : formatMoney(0)}</td>
-                  </tr>
-                  {selected.voucherCode && (
-                    <tr>
-                      <td colSpan={4}>
-                        Voucher <b>{selected.voucherCode}</b>
-                      </td>
-                      <td className="num text-red-600">-{formatMoney(selected.voucherDiscount)}</td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td colSpan={4}>Tổng thanh toán</td>
-                    <td className="num text-[#C62028]">{formatMoney(selected.total)}</td>
-                  </tr>
-                </tfoot>
-              </table>
 
               <div>
                 <div className="mb-1 font-semibold text-gray-700">Lịch sử xử lý</div>
