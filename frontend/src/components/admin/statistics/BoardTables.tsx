@@ -2,6 +2,16 @@ import { useState } from "react";
 import axios from "axios";
 import useSWR from "swr";
 import toast from "react-hot-toast";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import Loading from "../../Loading";
 import { downloadReport } from "../../../utils/download";
 import { formatMoney, formatNumber, toISODate } from "../../../utils/format";
@@ -126,6 +136,7 @@ function Section({
   controls,
   type,
   query,
+  exportButtons = true,
   children,
 }: {
   title: string;
@@ -133,6 +144,7 @@ function Section({
   controls?: React.ReactNode;
   type: string;
   query: string;
+  exportButtons?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -140,9 +152,11 @@ function Section({
       <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-[#f7f8fa] px-2 py-1.5">
         <span className="font-semibold">{title}</span>
         {controls}
-        <span className="ml-auto">
-          <ExportButtons type={type} query={query} />
-        </span>
+        {exportButtons && (
+          <span className="ml-auto">
+            <ExportButtons type={type} query={query} />
+          </span>
+        )}
       </div>
       {subtitle && <div className="px-2 pt-1 text-[12px] text-gray-500">{subtitle}</div>}
       <div className="p-2">{children}</div>
@@ -305,6 +319,181 @@ export function BoardTablesTab() {
       >
         {customer.data ? <PivotView table={customer.data} /> : loading}
       </Section>
+    </div>
+  );
+}
+
+const BOOK_COLORS = [
+  "#0ea5e9",
+  "#f59e0b",
+  "#10b981",
+  "#8b5cf6",
+  "#ef4444",
+  "#06b6d4",
+  "#84cc16",
+  "#f97316",
+  "#ec4899",
+  "#64748b",
+];
+
+export function QuarterlyTopBooksTab() {
+  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(currentYear);
+  const years = Array.from({ length: currentYear - 2023 }, (_, i) => 2024 + i);
+  const quantityQuery = queryString({ year, measure: "quantity", top: 10 });
+  const revenueQuery = queryString({ year, measure: "amount", top: 0 });
+  const quantity = useTable("product", quantityQuery);
+  const revenue = useTable("product", revenueQuery);
+  const books = (quantity.data?.rows ?? []).filter((row) => row.key !== "__others__").slice(0, 10);
+  const revenueByBook = new Map((revenue.data?.rows ?? []).map((row) => [row.key, row.total]));
+  const totalQuantity = books.reduce((sum, book) => sum + book.total, 0);
+  const totalRevenue = books.reduce((sum, book) => sum + (revenueByBook.get(book.key) ?? 0), 0);
+  const chartRows =
+    quantity.data?.columns.map((column, quarterIndex) => ({
+      quarter: column,
+      ...Object.fromEntries(books.map((book, i) => [`book${i}`, book.values[quarterIndex] ?? 0])),
+    })) ?? [];
+  const query = queryString({ year, measure: "quantity", top: 10 });
+  const yearSelect = (
+    <select className={select} value={year} onChange={(e) => setYear(Number(e.target.value))}>
+      {years.map((value) => (
+        <option key={value} value={value}>
+          {value}
+        </option>
+      ))}
+    </select>
+  );
+
+  if (quantity.error || revenue.error) {
+    const error = quantity.error ?? revenue.error;
+    return <p className="text-red-600">{error?.response?.data?.message ?? "Không tải được thống kê"}</p>;
+  }
+  if ((quantity.isLoading && !quantity.data) || (revenue.isLoading && !revenue.data)) {
+    return <Loading height={60} size={40} color="black" thickness={2} />;
+  }
+  if (!quantity.data || !revenue.data) return null;
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2 bg-white border border-gray-300 px-2 py-1.5">
+        <span className="font-semibold">Năm thống kê</span>
+        {yearSelect}
+        <span className="text-gray-500">Top 10 sách · Đơn giao thành công · Theo số lượng</span>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {[
+          { label: `Tổng số lượng Top 10 · ${year}`, value: `${formatNumber(totalQuantity)} cuốn` },
+          { label: `Doanh thu Top 10 · ${year}`, value: formatMoney(totalRevenue) },
+          { label: "Sách bán chạy nhất", value: books[0]?.label ?? "Chưa có dữ liệu" },
+        ].map((item) => (
+          <div key={item.label} className="bg-white border border-gray-300 px-3 py-1.5 min-w-[180px]">
+            <div className="text-[11px] text-gray-500">{item.label}</div>
+            <div className="text-[15px] font-semibold tabular-nums">{item.value}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 gap-2 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <Section
+          title={`Thống kê Top 10 sách bán chạy trong 4 quý của năm ${year}`}
+          subtitle="Xếp hạng theo tổng số lượng bán trong năm; ★ đánh dấu sách bán chạy nhất từng quý."
+          type="product"
+          query={query}
+        >
+          <div className="overflow-auto">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Hạng</th>
+                  <th>Sách</th>
+                  {quantity.data.columns.map((column) => (
+                    <th key={column} className="num">
+                      {column}
+                    </th>
+                  ))}
+                  <th className="num">Tổng cộng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {books.length === 0 ? (
+                  <tr>
+                    <td colSpan={quantity.data.columns.length + 3} className="py-4 text-center text-gray-500">
+                      Không có dữ liệu bán hàng trong năm {year}
+                    </td>
+                  </tr>
+                ) : (
+                  books.map((book, index) => (
+                    <tr key={book.key}>
+                      <td className="num">{index + 1}</td>
+                      <td className="wrap max-w-[260px] font-medium">{book.label}</td>
+                      {book.values.map((value, quarterIndex) => {
+                        const isQuarterLeader = quantity.data?.topByColumn?.some(
+                          (top) => top.column === quantity.data?.columns[quarterIndex] && top.key === book.key,
+                        );
+                        return (
+                          <td key={quarterIndex} className={`num ${isQuarterLeader ? "bg-amber-50 font-bold" : ""}`}>
+                            {isQuarterLeader && <span aria-label="Bán chạy nhất quý">★ </span>}
+                            {formatNumber(value)}
+                          </td>
+                        );
+                      })}
+                      <td className="num font-semibold">{formatNumber(book.total)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {books.length > 0 && (
+                <tfoot>
+                  <tr>
+                    <td colSpan={2}>Tổng Top 10</td>
+                    {quantity.data.columns.map((_, quarterIndex) => (
+                      <td key={quarterIndex} className="num">
+                        {formatNumber(books.reduce((sum, book) => sum + (book.values[quarterIndex] ?? 0), 0))}
+                      </td>
+                    ))}
+                    <td className="num">{formatNumber(totalQuantity)}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </Section>
+
+        <Section
+          title={`Số lượng bán theo quý – năm ${year}`}
+          subtitle="So sánh số cuốn bán ra của từng sách trong Top 10 ở cả bốn quý."
+          type="product"
+          query={query}
+          exportButtons={false}
+        >
+          {books.length === 0 ? (
+            <p className="py-6 text-center text-gray-500">Không có dữ liệu bán hàng trong năm {year}</p>
+          ) : (
+            <div className="h-[420px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={chartRows} margin={{ top: 8, right: 12, left: 0, bottom: 8 }}>
+                  <CartesianGrid stroke="#e5e7eb" vertical={false} />
+                  <XAxis dataKey="quarter" tick={{ fontSize: 12, fill: "#52514e" }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#52514e" }} width={42} />
+                  <Tooltip formatter={(value) => `${formatNumber(Number(value))} cuốn`} />
+                  <Legend wrapperStyle={{ fontSize: 10 }} />
+                  {books.map((book, index) => (
+                    <Bar
+                      key={book.key}
+                      dataKey={`book${index}`}
+                      name={book.label}
+                      fill={BOOK_COLORS[index % BOOK_COLORS.length]}
+                      radius={[3, 3, 0, 0]}
+                      maxBarSize={24}
+                    />
+                  ))}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Section>
+      </div>
     </div>
   );
 }

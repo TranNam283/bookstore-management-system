@@ -20,7 +20,7 @@ import useStatistics, {
 } from "../../../hooks/admin/useStatistics";
 import Loading from "../../Loading";
 import { BestsellerTab, SeasonalTab } from "./BestsellerTabs";
-import { BoardTablesTab } from "./BoardTables";
+import { BoardTablesTab, QuarterlyTopBooksTab } from "./BoardTables";
 import { formatMoney, formatNumber, formatShortMoney, toISODate } from "../../../utils/format";
 
 // Bảng màu phân loại (thứ tự cố định, đã kiểm định cho người mù màu)
@@ -35,6 +35,7 @@ const TABS = [
   { key: "profit", label: "Thu – Chi – Lợi nhuận" },
   { key: "staff", label: "Theo nhân viên" },
   { key: "bestseller", label: "Hàng bán chạy theo kỳ" },
+  { key: "quarterlyTop", label: "Thống kê Top 10 sách bán chạy trong 4 quý của năm" },
   { key: "seasonal", label: "Mùa vụ & gợi ý nhập hàng" },
 ] as const;
 
@@ -91,7 +92,7 @@ function Statistics() {
       </div>
 
       {/* Bộ lọc: một hàng phía trên biểu đồ (tab mùa vụ có bộ chọn riêng) */}
-      {tab !== "seasonal" && tab !== "board" && (
+      {tab !== "seasonal" && tab !== "board" && tab !== "quarterlyTop" && (
       <div className="bg-white border border-gray-300 px-2 py-1.5 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1">
           Từ ngày
@@ -139,6 +140,7 @@ function Statistics() {
       {tab === "profit" && <ProfitTab from={from} to={to} groupBy={groupBy} />}
       {tab === "staff" && <StaffTab from={from} to={to} />}
       {tab === "bestseller" && <BestsellerTab from={from} to={to} groupBy={groupBy} />}
+      {tab === "quarterlyTop" && <QuarterlyTopBooksTab />}
       {tab === "seasonal" && <SeasonalTab />}
     </div>
   );
