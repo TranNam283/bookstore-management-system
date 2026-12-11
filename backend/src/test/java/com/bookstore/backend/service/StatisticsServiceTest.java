@@ -440,7 +440,41 @@ class StatisticsServiceTest {
   void getTable_shouldRejectUnknownType() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> statisticsService.getTable("abc", 2025, null, null, null, null, null));
+        () -> statisticsService.getTable("abc", 2025, null, null, null, null, null, null));
+  }
+
+  // Sản phẩm theo tháng / năm; ô là tiền nhưng xếp hạng theo số cuốn (rank=quantity)
+  @Test
+  void productTable_shouldGroupByMonthOrYearAndRankByQuantity() {
+    OrderDetailDTO cheap =
+        OrderDetailDTO.builder().bookId("it").title("t-it").quantity(5).lineTotal(50_000d).build();
+    givenSales(
+        sale("A", 3, LocalDate.of(2025, 2, 1), cheap),
+        sale("B", 3, LocalDate.of(2025, 8, 1), line("hp", 2)),
+        sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 1)));
+
+    StatisticsService.PivotTable month =
+        statisticsService.getTable("product", 2025, "month", null, null, "amount", "quantity", 0);
+    assertEquals(12, month.columns().size());
+    assertEquals(
+        List.of("it", "hp"), month.rows().stream().map(StatisticsService.PivotRow::key).toList());
+    assertEquals(50_000d, month.rows().get(0).values().get(1)); // T2
+    assertEquals(200_000d, month.rows().get(1).values().get(7)); // T8
+
+    // không truyền rank: xếp theo chính đại lượng của ô (tiền) -> hp trước
+    assertEquals(
+        "hp",
+        statisticsService
+            .getTable("product", 2025, "month", null, null, "amount", null, 0)
+            .rows()
+            .get(0)
+            .key());
+
+    StatisticsService.PivotTable years =
+        statisticsService.getTable("product", 2025, "year", 2024, 2025, "quantity", null, 0);
+    assertEquals(List.of("2024", "2025"), years.columns());
+    assertEquals(3, years.rows().size());
+    assertEquals(List.of(1d, 0d), values(years.rows().get(2))); // gg chỉ bán năm 2024
   }
 
   @Test

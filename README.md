@@ -20,6 +20,17 @@ docker compose up --build
 
 Xem [docs/HUONG_DAN_LOCAL_VA_DATABASE.md](docs/HUONG_DAN_LOCAL_VA_DATABASE.md) và [db/demo_queries.sql](db/demo_queries.sql).
 
+## Tài khoản demo
+
+Mật khẩu chung của các tài khoản demo: `123456`
+
+| Vai trò | Email | Trang đăng nhập |
+| --- | --- | --- |
+| Quản trị viên hệ thống | `quanly@bookstore.vn` | `/admin/login` |
+| Nhân viên bán hàng | `lan.nguyen@bookstore.vn` | `/admin/login` |
+| Nhân viên kho | `kho.pham@bookstore.vn` | `/admin/login` |
+| Khách hàng | `minhanh.pham01@gmail.com` | `/login` |
+
 ## Mục lục
 
 [1. Giới thiệu phần mềm](#1-giới-thiệu-phần-mềm)

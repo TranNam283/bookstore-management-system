@@ -101,8 +101,10 @@ public class ReportController {
       @RequestParam(required = false) Integer fromYear,
       @RequestParam(required = false) Integer toYear,
       @RequestParam(required = false) String measure,
+      @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top) {
-    PivotTable table = statisticsService.getTable(type, year, by, fromYear, toYear, measure, top);
+    PivotTable table =
+        statisticsService.getTable(type, year, by, fromYear, toYear, measure, rank, top);
     return file(excelService.writePivot(table), "thong-ke-" + type + "-" + stamp() + ".xlsx", XLSX);
   }
 
@@ -115,9 +117,11 @@ public class ReportController {
       @RequestParam(required = false) Integer fromYear,
       @RequestParam(required = false) Integer toYear,
       @RequestParam(required = false) String measure,
+      @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top,
       @RequestHeader(value = "Authorization", required = false) String authHeader) {
-    PivotTable table = statisticsService.getTable(type, year, by, fromYear, toYear, measure, top);
+    PivotTable table =
+        statisticsService.getTable(type, year, by, fromYear, toYear, measure, rank, top);
     String preparedBy =
         currentUserResolver
             .resolve(authHeader)

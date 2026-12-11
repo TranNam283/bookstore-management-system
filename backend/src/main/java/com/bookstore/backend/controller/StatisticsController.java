@@ -107,8 +107,9 @@ public class StatisticsController {
       @RequestParam(required = false) Integer fromYear,
       @RequestParam(required = false) Integer toYear,
       @RequestParam(required = false) String measure,
+      @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top) {
     return ResponseEntity.ok(
-        statisticsService.getTable(type, year, by, fromYear, toYear, measure, top));
+        statisticsService.getTable(type, year, by, fromYear, toYear, measure, rank, top));
   }
 }
