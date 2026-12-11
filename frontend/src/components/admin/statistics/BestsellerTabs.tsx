@@ -154,7 +154,7 @@ export function BestsellerTab({ from, to, groupBy }: { from: string; to: string;
                     <td>
                       {r.label}
                       {best?.period === r.period && (
-                        <span className="ml-1 text-[11px] font-semibold text-blue-800">★ bán nhiều nhất</span>
+                        <span className="ml-1 text-[11px] font-semibold text-blue-800">bán nhiều nhất</span>
                       )}
                     </td>
                     <td className="num">{formatNumber(r.quantity)}</td>

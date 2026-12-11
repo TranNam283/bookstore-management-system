@@ -30,12 +30,12 @@ const GRID = "#e5e7eb";
 const AXIS = "#52514e";
 
 const TABS = [
-  { key: "board", label: "Bảng thống kê theo mẫu" },
+  { key: "board", label: "Thống kê tổng hợp" },
   { key: "revenue", label: "Tổng tiền hóa đơn theo thời gian" },
   { key: "profit", label: "Thu – Chi – Lợi nhuận" },
   { key: "staff", label: "Theo nhân viên" },
   { key: "bestseller", label: "Hàng bán chạy theo kỳ" },
-  { key: "quarterlyTop", label: "Thống kê Top 10 sách bán chạy trong 4 quý của năm" },
+  { key: "quarterlyTop", label: "Top 5 sách bán chạy" },
   { key: "seasonal", label: "Mùa vụ & gợi ý nhập hàng" },
 ] as const;
 
@@ -213,7 +213,7 @@ function RevenueTab({ from, to, groupBy }: RangeProps) {
                   <tr key={r.period} className={best?.period === r.period ? "is-selected" : ""}>
                     <td>
                       {r.label}
-                      {best?.period === r.period && <span className="ml-1 text-[11px] font-semibold text-blue-800">★ cao nhất</span>}
+                      {best?.period === r.period && <span className="ml-1 text-[11px] font-semibold text-blue-800">cao nhất</span>}
                     </td>
                     <td className="num">{formatNumber(r.orderCount)}</td>
                     <td className="num">{formatNumber(r.totalQuantity)}</td>
@@ -271,9 +271,9 @@ function ProfitTab({ from, to, groupBy }: RangeProps) {
     <div className="space-y-2">
       <SummaryStrip
         items={[
-          { label: "Tổng thu (hóa đơn giao thành công)", value: formatMoney(s.revenue), strong: true },
-          { label: "Tổng chi (phiếu nhập hàng)", value: formatMoney(s.importCost), strong: true },
-          { label: "Lợi nhuận = Thu − Chi", value: formatMoney(s.profit), strong: true },
+          { label: "Tổng thu", value: formatMoney(s.revenue), strong: true },
+          { label: "Tổng chi", value: formatMoney(s.importCost), strong: true },
+          { label: "Lợi nhuận", value: formatMoney(s.profit), strong: true },
           { label: "Tỷ suất lợi nhuận", value: `${((s.margin ?? 0) * 100).toFixed(1)}%` },
           { label: "Số hóa đơn / phiếu nhập", value: `${formatNumber(s.orderCount)} / ${formatNumber(s.receiptCount)}` },
           { label: "Kỳ lãi cao nhất", value: best ? `${best.label} – ${formatMoney(best.profit)}` : "-" },

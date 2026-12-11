@@ -901,24 +901,24 @@ public class StatisticsService {
             pivotRows(
                 orders,
                 o -> "revenue",
-                o -> "Tổng thu (hóa đơn)",
+                o -> "Tổng thu",
                 o -> columnOf(dateOf(o.getCreatedAt()), unit),
                 o -> nz(o.getTotal()),
                 columns),
             "revenue",
-            "Tổng thu (hóa đơn)",
+            "Tổng thu",
             columns.size());
     PivotRow cost =
         rowOrEmpty(
             pivotRows(
                 receipts,
                 r -> "cost",
-                r -> "Tổng chi (phiếu nhập)",
+                r -> "Tổng chi",
                 r -> columnOf(dateOf(r.getCreatedAt()), unit),
                 r -> nz(r.getTotalAmount()),
                 columns),
             "cost",
-            "Tổng chi (phiếu nhập)",
+            "Tổng chi",
             columns.size());
     List<Double> profitValues = new ArrayList<>();
     for (int c = 0; c < columns.size(); c++) {
@@ -926,13 +926,13 @@ public class StatisticsService {
     }
     PivotRow profit =
         new PivotRow(
-            "profit", "Lợi nhuận (thu - chi)", profitValues, revenue.total() - cost.total());
+            "profit", "Lợi nhuận", profitValues, revenue.total() - cost.total());
 
     PivotTable table =
         buildTable(
             "finance",
             "Thống kê tổng tiền hóa đơn theo " + ("month".equals(unit) ? "tháng" : "quý"),
-            "Năm " + year + " - thu: hóa đơn giao thành công; chi: phiếu nhập còn hiệu lực",
+            "Năm " + year,
             String.valueOf(year),
             "đ",
             columns,
@@ -967,11 +967,7 @@ public class StatisticsService {
     return buildTable(
         "staff",
         "Thống kê tổng tiền hóa đơn theo nhân viên và năm",
-        "Năm "
-            + fromYear
-            + " - "
-            + toYear
-            + ", hóa đơn giao thành công, nhân viên = người xác nhận",
+        "Năm " + fromYear + " - " + toYear,
         "Nhân viên",
         "đ",
         columns,
@@ -985,10 +981,33 @@ public class StatisticsService {
    * (top) và chỉ ra sản phẩm đứng đầu từng quý.
    */
   public PivotTable getProductTable(int year, String measure, int top) {
+    return getProductTable(year, "quarter", year, year, measure, null, top);
+  }
+
+  /**
+   * Bảng sản phẩm theo tháng (T1..T12) hoặc quý (Q1..Q4) của năm {@code year}, hoặc theo năm
+   * ({@code fromYear}..{@code toYear}). {@code rank} = quantity | amount chọn cách xếp hạng (mặc
+   * định theo {@code measure}): ví dụ ô là tổng tiền nhưng top là sách bán nhiều cuốn nhất.
+   */
+  public PivotTable getProductTable(
+      int year, String by, int fromYear, int toYear, String measure, String rank, int top) {
+    String unit = normalizeBy(by);
+    boolean byYear = "year".equals(unit);
+    List<String> columns =
+        switch (unit) {
+          case "month" -> monthColumns();
+          case "year" -> yearColumns(fromYear, toYear);
+          default -> quarterColumns();
+        };
     boolean quantity = "quantity".equalsIgnoreCase(measure);
+    boolean rankByQuantity = rank == null ? quantity : "quantity".equalsIgnoreCase(rank);
     List<ItemLine> lines = new ArrayList<>();
     for (OrderDTO o : deliveredOrders(orderService.getCachedOrders())) {
-      if (o.getCreatedAt() == null || o.getCreatedAt().getYear() != year || o.getItems() == null) {
+      if (o.getCreatedAt() == null || o.getItems() == null) {
+        continue;
+      }
+      int orderYear = o.getCreatedAt().getYear();
+      if (byYear ? orderYear < fromYear || orderYear > toYear : orderYear != year) {
         continue;
       }
       for (OrderDetailDTO item : o.getItems()) {
@@ -1007,21 +1026,39 @@ public class StatisticsService {
             lines,
             ItemLine::bookId,
             ItemLine::title,
-            l -> columnOf(l.date(), "quarter"),
+            l -> columnOf(l.date(), unit),
             l -> quantity ? l.quantity() : l.amount(),
-            quarterColumns());
+            columns);
+    if (rankByQuantity != quantity) {
+      // xếp lại các hàng theo thứ hạng của đại lượng còn lại (cùng thứ tự với bảng của đại lượng đó)
+      List<PivotRow> ranking =
+          pivotRows(
+              lines,
+              ItemLine::bookId,
+              ItemLine::title,
+              l -> columnOf(l.date(), unit),
+              l -> rankByQuantity ? l.quantity() : l.amount(),
+              columns);
+      Map<String, Integer> position = new HashMap<>();
+      for (int i = 0; i < ranking.size(); i++) {
+        position.put(ranking.get(i).key(), i);
+      }
+      rows = new ArrayList<>(rows);
+      rows.sort(Comparator.comparingInt(r -> position.getOrDefault(r.key(), Integer.MAX_VALUE)));
+    }
     List<PivotRow> allRows = rows;
-    rows = limitRows(rows, top, quarterColumns().size());
+    rows = limitRows(rows, top, columns.size());
+    String unitName = byYear ? "năm" : "month".equals(unit) ? "tháng" : "quý";
     return buildTable(
         "product",
-        "Thống kê " + (quantity ? "số cuốn bán" : "tổng tiền hóa đơn") + " theo sản phẩm và quý",
-        "Năm "
-            + year
-            + " - hóa đơn giao thành công"
-            + (quantity ? "" : ", thành tiền từng dòng (chưa trừ voucher trên cả đơn)"),
+        "Thống kê "
+            + (quantity ? "số cuốn bán" : "tổng tiền hóa đơn")
+            + " theo sản phẩm và "
+            + unitName,
+        byYear ? "Năm " + fromYear + " - " + toYear : "Năm " + year,
         "Sản phẩm",
         quantity ? "cuốn" : "đ",
-        quarterColumns(),
+        columns,
         rows,
         true,
         allRows);
@@ -1056,8 +1093,7 @@ public class StatisticsService {
     return buildTable(
         "customer",
         "Thống kê tổng tiền hóa đơn theo khách hàng và " + ("year".equals(unit) ? "năm" : "quý"),
-        ("year".equals(unit) ? "Năm " + fromYear + " - " + toYear : "Năm " + year)
-            + " - hóa đơn giao thành công",
+        "year".equals(unit) ? "Năm " + fromYear + " - " + toYear : "Năm " + year,
         "Khách hàng",
         "đ",
         columns,
@@ -1095,6 +1131,7 @@ public class StatisticsService {
       Integer fromYear,
       Integer toYear,
       String measure,
+      String rank,
       Integer top) {
     int y = year != null ? year : LocalDate.now().getYear();
     int from = fromYear != null ? fromYear : y - 2;
@@ -1103,7 +1140,7 @@ public class StatisticsService {
     return switch (type == null ? "" : type) {
       case "finance" -> getFinanceTable(y, by);
       case "staff" -> getStaffTable(from, to);
-      case "product" -> getProductTable(y, measure, limit);
+      case "product" -> getProductTable(y, by, from, to, measure, rank, limit);
       case "customer" -> getCustomerTable(y, by, from, to, limit);
       default ->
           throw new IllegalArgumentException(
