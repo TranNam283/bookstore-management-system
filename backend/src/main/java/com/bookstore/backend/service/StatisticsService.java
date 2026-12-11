@@ -925,8 +925,7 @@ public class StatisticsService {
       profitValues.add(revenue.values().get(c) - cost.values().get(c));
     }
     PivotRow profit =
-        new PivotRow(
-            "profit", "Lợi nhuận", profitValues, revenue.total() - cost.total());
+        new PivotRow("profit", "Lợi nhuận", profitValues, revenue.total() - cost.total());
 
     PivotTable table =
         buildTable(
@@ -1030,7 +1029,8 @@ public class StatisticsService {
             l -> quantity ? l.quantity() : l.amount(),
             columns);
     if (rankByQuantity != quantity) {
-      // xếp lại các hàng theo thứ hạng của đại lượng còn lại (cùng thứ tự với bảng của đại lượng đó)
+      // xếp lại các hàng theo thứ hạng của đại lượng còn lại (cùng thứ tự với bảng của đại lượng
+      // đó)
       List<PivotRow> ranking =
           pivotRows(
               lines,
