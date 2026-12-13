@@ -42,7 +42,8 @@ public class ExcelService {
     List<String> headers = new ArrayList<>();
     headers.add(table.rowHeader());
     headers.addAll(table.columns());
-    headers.add("TC");
+    // bảng không có cột thời gian (thống kê theo khoảng ngày) chỉ có một cột số tiền
+    headers.add(table.columns().isEmpty() ? "Số tiền" : "TC");
 
     List<List<Object>> rows = new ArrayList<>();
     for (PivotRow r : table.rows()) {

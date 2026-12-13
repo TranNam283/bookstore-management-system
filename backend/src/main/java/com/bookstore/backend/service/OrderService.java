@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Page;
@@ -164,6 +165,11 @@ public class OrderService {
     dto.setTotal(order.getTotal());
     dto.setSubtotal(order.getSubtotal());
     dto.setDiscountTotal(order.getDiscountTotal());
+    dto.setOrderDiscount(order.getOrderDiscount() == null ? 0 : order.getOrderDiscount());
+    if (order.getOrderPromotion() != null) {
+      dto.setOrderPromotionId(order.getOrderPromotion().getId());
+      dto.setOrderPromotionName(order.getOrderPromotion().getName());
+    }
     dto.setVoucherCode(order.getVoucherCode());
     dto.setVoucherDiscount(order.getVoucherDiscount() == null ? 0 : order.getVoucherDiscount());
     dto.setCreatedAt(order.getCreatedAt());
@@ -249,6 +255,7 @@ public class OrderService {
         .number("total", OrderDTO::getTotal)
         .number("subtotal", OrderDTO::getSubtotal)
         .number("discountTotal", OrderDTO::getDiscountTotal)
+        .number("orderDiscount", OrderDTO::getOrderDiscount)
         .number("voucherDiscount", OrderDTO::getVoucherDiscount)
         .number("totalQuantity", OrderDTO::getTotalQuantity)
         .date("createdAt", OrderDTO::getCreatedAt)
@@ -276,6 +283,7 @@ public class OrderService {
     summary.put("count", orders.size());
     summary.put("subtotal", orders.stream().mapToDouble(o -> nz(o.getSubtotal())).sum());
     summary.put("discountTotal", orders.stream().mapToDouble(o -> nz(o.getDiscountTotal())).sum());
+    summary.put("orderDiscount", orders.stream().mapToDouble(o -> nz(o.getOrderDiscount())).sum());
     summary.put(
         "voucherDiscount", orders.stream().mapToDouble(o -> nz(o.getVoucherDiscount())).sum());
     summary.put("total", orders.stream().mapToDouble(o -> nz(o.getTotal())).sum());
@@ -368,6 +376,28 @@ public class OrderService {
     return convertToDTO(order);
   }
 
+  /**
+   * Các bước xử lý đơn được phép (giống nút chuyển trạng thái ở trang admin): chờ xác nhận → xác
+   * nhận → đang giao → giao thành công → trả hàng; hủy được khi chưa giao xong. Đơn MoMo chờ thanh
+   * toán (-1) chỉ chuyển sang chờ xác nhận khi MoMo báo thanh toán thành công.
+   */
+  private static final Map<Integer, Set<Integer>> NEXT_STATUS =
+      Map.of(
+          0, Set.of(1, 4),
+          1, Set.of(2, 4),
+          2, Set.of(3, 4),
+          3, Set.of(5));
+
+  private static final Map<Integer, String> STATUS_NAME =
+      Map.of(
+          -1, "Chờ thanh toán",
+          0, "Chờ xác nhận",
+          1, "Đã xác nhận",
+          2, "Đang giao",
+          3, "Giao thành công",
+          4, "Đã hủy",
+          5, "Trả hàng");
+
   // cập nhật status của order
   @Transactional
   public OrderDTO updateOrderStatus(String orderId, Integer status) {
@@ -388,6 +418,15 @@ public class OrderService {
     }
     if (status == null || status < 0 || status > 5) {
       throw new IllegalArgumentException("Trạng thái không hợp lệ");
+    }
+    if (!status.equals(previousStatus)
+        && !NEXT_STATUS.getOrDefault(previousStatus, Set.of()).contains(status)) {
+      throw new IllegalStateException(
+          "Không thể chuyển đơn từ \""
+              + STATUS_NAME.getOrDefault(previousStatus, String.valueOf(previousStatus))
+              + "\" sang \""
+              + STATUS_NAME.getOrDefault(status, String.valueOf(status))
+              + "\"");
     }
 
     User actor =
@@ -553,7 +592,16 @@ public class OrderService {
       order.setItems(details);
       order.recalculateTotals();
 
-      // Voucher: kiểm tra lại trên server theo giá trị đơn sau khuyến mãi sản phẩm
+      // Khuyến mãi theo hóa đơn: tự áp chương trình có lợi nhất theo giá trị đơn sau khuyến mãi
+      // sản phẩm
+      AppliedDiscount orderPromotion = promotionService.orderDiscountFor(order.getTotal());
+      if (orderPromotion != null && orderPromotion.promotionId() != null) {
+        order.setOrderPromotion(promotionService.getReference(orderPromotion.promotionId()));
+        order.setOrderDiscount(orderPromotion.discount());
+        order.recalculateTotals();
+      }
+
+      // Voucher: kiểm tra lại trên server theo giá trị đơn sau khuyến mãi sản phẩm và hóa đơn
       if (orderDTO.getVoucherCode() != null && !orderDTO.getVoucherCode().isBlank()) {
         VoucherQuote quote =
             voucherService.validate(orderDTO.getVoucherCode(), userId, order.getTotal());
@@ -633,7 +681,11 @@ public class OrderService {
         discountTotal += qty * applied.discount();
       }
     }
-    double amount = subtotal - discountTotal;
+    AppliedDiscount orderPromotion =
+        Objects.requireNonNullElse(
+            promotionService.orderDiscountFor(subtotal - discountTotal), AppliedDiscount.none(0));
+    double orderDiscount = orderPromotion.discount();
+    double amount = subtotal - discountTotal - orderDiscount;
     double voucherDiscount = 0;
     Map<String, Object> result = new LinkedHashMap<>();
     if (voucherCode != null && !voucherCode.isBlank()) {
@@ -649,6 +701,8 @@ public class OrderService {
     result.put("items", lines);
     result.put("subtotal", subtotal);
     result.put("discountTotal", discountTotal);
+    result.put("orderDiscount", orderDiscount);
+    result.put("orderPromotionName", orderPromotion.promotionName());
     result.put("voucherDiscount", voucherDiscount);
     result.put("total", Math.max(0, amount - voucherDiscount));
     return result;

@@ -60,7 +60,8 @@ public class Order {
   private Integer status;
 
   @Column(nullable = false)
-  private Double total; // tổng thanh toán = subtotal - discountTotal - voucherDiscount
+  private Double
+      total; // tổng thanh toán = subtotal - discountTotal - orderDiscount - voucherDiscount
 
   // Tổng tiền trước giảm giá
   @Builder.Default
@@ -78,6 +79,16 @@ public class Order {
   private User staff;
 
   private LocalDateTime confirmedAt;
+
+  // Khuyến mãi theo hóa đơn (tự áp dụng khi giá trị đơn đạt mức tối thiểu)
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "orderPromotionId")
+  private Promotion orderPromotion;
+
+  // Tiền giảm theo khuyến mãi hóa đơn
+  @Builder.Default
+  @Column(nullable = false)
+  private Double orderDiscount = 0.0;
 
   // Voucher (mã giảm giá) áp dụng cho cả hóa đơn
   @ManyToOne(fetch = FetchType.LAZY)
@@ -143,9 +154,10 @@ public class Order {
         disc += item.getDiscountAmount();
       }
     }
+    double orderDisc = orderDiscount == null ? 0 : orderDiscount;
     double voucher = voucherDiscount == null ? 0 : voucherDiscount;
     this.subtotal = sub;
     this.discountTotal = disc;
-    this.total = Math.max(0, sub - disc - voucher);
+    this.total = Math.max(0, sub - disc - orderDisc - voucher);
   }
 }

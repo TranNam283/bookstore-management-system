@@ -163,12 +163,30 @@ class OrderService_UpdateOrderStatusTest {
     assertEquals(4, result.getStatus());
   }
 
+  @Test
+  void testUpdateOrderStatus_ShouldRejectGoingBackwards() {
+    order.setStatus(3);
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+
+    assertThrows(IllegalStateException.class, () -> orderService.updateOrderStatus("o1", 0));
+    assertEquals(3, order.getStatus());
+  }
+
+  @Test
+  void testUpdateOrderStatus_ShouldRejectUnpaidMomoConfirmation() {
+    order.setStatus(-1);
+    when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
+
+    assertThrows(IllegalStateException.class, () -> orderService.updateOrderStatus("o1", 1));
+  }
+
   // Phương thức thanh toán không phải Momo thì chỉ trả lại số lượng hiện có,
   // không hoàn tiền
   @Test
   void testUpdateOrderStatus_ReturnStock_NoRefundWhenNotMomo() {
 
     order.setPaymethod("cod");
+    order.setStatus(3); // trả hàng chỉ áp dụng cho đơn đã giao thành công
 
     when(orderRepository.findById("o1")).thenReturn(Optional.of(order));
     when(orderRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));

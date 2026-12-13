@@ -371,6 +371,78 @@ class StatisticsServiceTest {
     assertEquals(850_000d, profit.total());
   }
 
+  // Mẫu b theo năm: cột là các năm, chỉ tính đơn giao thành công và phiếu nhập trong khoảng năm
+  @Test
+  void financeTable_byYear_shouldPutYearsAsColumns() {
+    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "year", 2024, 2026);
+
+    assertEquals(List.of("2024", "2025", "2026"), t.columns());
+    assertEquals("Năm", t.rowHeader());
+    assertEquals("Tổng thu", t.rows().get(0).label());
+    assertEquals(List.of(0d, 1_100_000d, 0d), values(t.rows().get(0)));
+    assertEquals(List.of(0d, 250_000d, 0d), values(t.rows().get(1)));
+    assertEquals(List.of(0d, 850_000d, 0d), values(t.rows().get(2)));
+    assertEquals(850_000d, t.rows().get(2).total());
+  }
+
+  // Theo tháng: 12 cột T1..T12, lợi nhuận từng tháng = thu - chi
+  @Test
+  void financeTable_byMonth_shouldHaveTwelveColumns() {
+    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "month");
+
+    assertEquals(12, t.columns().size());
+    assertEquals("Năm 2025", t.rowHeader());
+    assertEquals(-50_000d, t.rows().get(2).values().get(0)); // T1: 100k - 150k
+    assertEquals(400_000d, t.rows().get(2).values().get(4)); // T5: 500k - 100k
+  }
+
+  // Theo khoảng thời gian (tính cả 2 ngày): chỉ ba con số tổng, không chia theo kỳ
+  @Test
+  void financeTable_byDateRange_shouldOnlyShowTotals() {
+    StatisticsService.PivotTable t =
+        statisticsService.getTable(
+            "finance",
+            null,
+            "range",
+            null,
+            null,
+            LocalDate.parse("2025-01-10"),
+            LocalDate.parse("2025-05-05"),
+            null,
+            null,
+            null);
+
+    assertEquals(List.of(), t.columns());
+    assertEquals("Khoản mục", t.rowHeader());
+    assertEquals("Từ ngày 10/01/2025 đến ngày 05/05/2025", t.subtitle());
+    assertEquals(
+        List.of("Tổng thu", "Tổng chi", "Lợi nhuận"),
+        t.rows().stream().map(r -> r.label()).toList());
+    assertEquals(List.of(), values(t.rows().get(0)));
+    // O1 (15/01), O2 (20/02), O4 (01/05); O3 đã hủy, O5 chờ xác nhận, O6 (30/11) ngoài khoảng
+    assertEquals(900_000d, t.rows().get(0).total());
+    // phiếu nhập 05/01 và 10/05 đều nằm ngoài khoảng
+    assertEquals(0d, t.rows().get(1).total());
+    assertEquals(900_000d, t.rows().get(2).total());
+  }
+
+  // Ngày đầu và ngày cuối của khoảng đều được tính; lợi nhuận có thể âm
+  @Test
+  void financeTable_byDateRange_shouldIncludeBothEnds() {
+    StatisticsService.PivotTable t =
+        statisticsService.getFinanceTable(
+            LocalDate.parse("2025-01-05"), LocalDate.parse("2025-01-15"));
+
+    assertEquals(100_000d, t.rows().get(0).total()); // O1 ngày 15/01
+    assertEquals(150_000d, t.rows().get(1).total()); // phiếu nhập ngày 05/01
+    assertEquals(-50_000d, t.rows().get(2).total());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            statisticsService.getFinanceTable(
+                LocalDate.parse("2025-05-01"), LocalDate.parse("2025-01-01")));
+  }
+
   // Mẫu c: nhân viên x năm, sắp theo TC, có dòng TC
   @Test
   void staffTable_shouldGroupByStaffAndYear() {
@@ -380,10 +452,23 @@ class StatisticsServiceTest {
     assertEquals("s1", t.rows().get(0).key());
     assertEquals(List.of(0d, 600_000d), values(t.rows().get(0)));
     assertEquals("s2", t.rows().get(1).key());
-    assertEquals("(Chưa ghi nhận nhân viên)", t.rows().get(2).label());
+    assertEquals("Chưa có nhân viên xác nhận", t.rows().get(2).label());
     assertEquals(List.of(0d, 1_100_000d), t.columnTotals());
     assertEquals(1_100_000d, t.grandTotal());
     assertEquals("NV s1", t.topByColumn().get(0).get("label"));
+  }
+
+  // Mẫu 2 theo quý: nhân viên x Q1..Q4 của một năm, ô góc là năm
+  @Test
+  void staffTable_byQuarter_shouldGroupByStaffAndQuarter() {
+    StatisticsService.PivotTable t = statisticsService.getStaffTable(2025, "quarter", 0, 0);
+
+    assertEquals(List.of("Q1", "Q2", "Q3", "Q4"), t.columns());
+    assertEquals("Năm 2025", t.rowHeader());
+    assertEquals("s1", t.rows().get(0).key()); // O1 (Q1) + O4 (Q2)
+    assertEquals(List.of(100_000d, 500_000d, 0d, 0d), values(t.rows().get(0)));
+    assertEquals(List.of(400_000d, 500_000d, 0d, 200_000d), t.columnTotals());
+    assertEquals(1_100_000d, t.grandTotal());
   }
 
   // Mẫu d: sản phẩm x quý (top quý); chỉ tính đơn giao thành công

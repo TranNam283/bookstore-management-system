@@ -18,6 +18,8 @@ public interface OrderRepository extends JpaRepository<Order, String> {
 
   boolean existsByUser(User user);
 
+  boolean existsByOrderPromotion_Id(String promotionId);
+
   Page<Order> findByOrderCodeContainingIgnoreCase(String orderCode, Pageable pageable);
 
   Optional<Order> findByUserIdAndOrderCode(String userId, String orderCode);
