@@ -77,36 +77,6 @@ function Customer() {
     [cities],
   );
 
-  const presets = useMemo(
-    () => [
-      {
-        label: "Khách ở TP.HCM hoặc Hà Nội",
-        groups: [
-          {
-            logic: "OR" as const,
-            conditions: [
-              { field: "city", operator: "=" as const, value: "Hồ Chí Minh" },
-              { field: "city", operator: "=" as const, value: "Hà Nội" },
-            ],
-          },
-        ],
-      },
-      {
-        label: "Chi tiêu 1tr – 5tr",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [
-              { field: "totalSpent", operator: ">=" as const, value: "1000000" },
-              { field: "totalSpent", operator: "<=" as const, value: "5000000" },
-            ],
-          },
-        ],
-      },
-    ],
-    [],
-  );
-
   const handleDelete = async (id: string) => {
     if (!id) return;
     try {
@@ -144,7 +114,7 @@ function Customer() {
   return (
     <div className="bg-[#f1f4f9] min-h-full">
       <PageHeader
-        title={`Khách hàng (${formatNumber(total)})`}
+        title="Khách hàng"
         breadcrumb={[{ label: "Người dùng" }, { label: "Khách hàng" }]}
         subtitle={
           <>
@@ -188,7 +158,7 @@ function Customer() {
         ]}
       />
 
-      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} presets={presets} />
+      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} />
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_440px] gap-2">
       <div className="bg-white border border-gray-300 rounded">

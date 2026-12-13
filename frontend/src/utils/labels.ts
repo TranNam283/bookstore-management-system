@@ -63,6 +63,7 @@ export const PROMO_SCOPE: Record<string, string> = {
   ALL: "Tất cả sách",
   CATEGORY: "Theo thể loại",
   BOOK: "Sách chỉ định",
+  ORDER: "Hóa đơn",
 };
 
 /** Mô tả mức giảm: "20% (tối đa 50.000đ)" hoặc "30.000đ". */
@@ -82,12 +83,12 @@ export const ORDER_STATUS_TONE: Record<number, Tone> = {
 };
 
 export const TONE_CLASS: Record<Tone, string> = {
-  gray: "bg-gray-100 text-gray-700 ring-gray-300",
-  blue: "bg-blue-50 text-blue-700 ring-blue-200",
-  indigo: "bg-indigo-50 text-indigo-700 ring-indigo-200",
-  green: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  amber: "bg-amber-50 text-amber-800 ring-amber-200",
-  red: "bg-red-50 text-red-700 ring-red-200",
-  orange: "bg-orange-50 text-orange-700 ring-orange-200",
-  teal: "bg-teal-50 text-teal-700 ring-teal-200",
+  gray: "text-gray-600",
+  blue: "text-blue-700",
+  indigo: "text-indigo-700",
+  green: "text-emerald-700",
+  amber: "text-amber-700",
+  red: "text-red-700",
+  orange: "text-orange-700",
+  teal: "text-teal-700",
 };

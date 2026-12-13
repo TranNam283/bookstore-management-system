@@ -18,6 +18,7 @@ import usePaymentMomo from "../../../hooks/client/usePaymentMomo";
 import { validatePhone } from "../../../utils/validatePhone";
 import axios from "axios";
 import VoucherBox from "./VoucherBox";
+import OrderPromotionHint from "../cart/OrderPromotionHint";
 import type { OrderQuote } from "../../../types/type";
 
 function CheckoutForm() {
@@ -128,8 +129,25 @@ function CheckoutForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartKey]);
 
+  // báo giá không kèm mã: khuyến mãi theo hóa đơn tự áp dụng theo giá trị giỏ hàng
+  const [orderQuote, setOrderQuote] = useState<OrderQuote | null>(null);
+  useEffect(() => {
+    if (!cart?.items.length || isOrderPlaced) return;
+    axios
+      .post<OrderQuote>(`${import.meta.env.VITE_BACKEND_URL}/api/voucher/apply`, {
+        code: "",
+        userId: user?.id,
+        items: cart.items.map((i) => ({ bookId: i.bookId, quantity: i.quantity })),
+      })
+      .then((res) => setOrderQuote(res.data))
+      .catch(() => setOrderQuote(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cartKey, user?.id]);
+
+  const currentQuote = quote ?? orderQuote;
+  const orderDiscount = currentQuote?.orderDiscount ?? 0;
   const voucherDiscount = quote?.voucherDiscount ?? 0;
-  const finalTotal = Math.max(0, totalPrice - voucherDiscount);
+  const finalTotal = Math.max(0, totalPrice - orderDiscount - voucherDiscount);
 
   const handleChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -307,6 +325,15 @@ function CheckoutForm() {
                 <h5>Tạm tính (đã gồm khuyến mãi sản phẩm):</h5>
                 <h5>{totalPrice.toLocaleString("vi-VN")}₫</h5>
               </div>
+
+              {orderDiscount > 0 && (
+                <div className="flex items-center justify-between font-medium text-[#C62028]">
+                  <h5>Khuyến mãi hóa đơn{currentQuote?.orderPromotionName ? ` (${currentQuote.orderPromotionName})` : ""}:</h5>
+                  <h5>-{orderDiscount.toLocaleString("vi-VN")}₫</h5>
+                </div>
+              )}
+
+              <OrderPromotionHint amount={totalPrice} />
 
               {voucherCode && (
                 <div className="flex items-center justify-between font-medium text-[#C62028]">

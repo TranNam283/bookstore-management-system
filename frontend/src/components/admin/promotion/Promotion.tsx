@@ -30,6 +30,14 @@ import { normalizeText } from "../../../utils/text";
 const API = `${import.meta.env.VITE_BACKEND_URL}/api/promotion`;
 const fetcher = (url: string) => axios.get(url).then((r) => r.data);
 
+/** product: khuyến mãi theo sản phẩm (giảm / cuốn); order: khuyến mãi theo hóa đơn (giảm trên cả đơn). */
+type Kind = "product" | "order";
+
+const KIND_TITLE: Record<Kind, string> = {
+  product: "Khuyến mãi theo sản phẩm",
+  order: "Khuyến mãi theo hóa đơn",
+};
+
 type FormState = {
   id?: string;
   code: string;
@@ -38,7 +46,8 @@ type FormState = {
   discountType: "PERCENT" | "FIXED";
   discountValue: string;
   maxDiscount: string;
-  scope: "ALL" | "CATEGORY" | "BOOK";
+  minOrderValue: string;
+  scope: PromotionType["scope"];
   startAt: string;
   endAt: string;
   status: number;
@@ -48,7 +57,7 @@ type FormState = {
 
 const toInputDate = (v?: string | null) => (v ? v.slice(0, 16) : "");
 
-const emptyForm = (): FormState => {
+const emptyForm = (kind: Kind): FormState => {
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   const start = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T00:00`;
@@ -61,7 +70,8 @@ const emptyForm = (): FormState => {
     discountType: "PERCENT",
     discountValue: "",
     maxDiscount: "",
-    scope: "ALL",
+    minOrderValue: "",
+    scope: kind === "order" ? "ORDER" : "ALL",
     startAt: start,
     endAt: end,
     status: 1,
@@ -78,6 +88,7 @@ const fromPromotion = (p: PromotionType): FormState => ({
   discountType: p.discountType,
   discountValue: String(p.discountValue),
   maxDiscount: p.maxDiscount ? String(p.maxDiscount) : "",
+  minOrderValue: p.minOrderValue ? String(p.minOrderValue) : "",
   scope: p.scope,
   startAt: toInputDate(p.startAt),
   endAt: toInputDate(p.endAt),
@@ -86,31 +97,44 @@ const fromPromotion = (p: PromotionType): FormState => ({
   bookIds: p.bookIds,
 });
 
+const minOrderText = (p: PromotionType) => `Đơn từ ${formatMoney(p.minOrderValue ?? 0)}`;
+
 const scopeText = (p: PromotionType) =>
-  p.scope === "CATEGORY"
+  p.scope === "ORDER"
+    ? minOrderText(p)
+    : p.scope === "CATEGORY"
     ? `Thể loại: ${p.categoryNames.join(", ")}`
     : p.scope === "BOOK"
       ? `${p.bookIds.length} sách chỉ định`
       : PROMO_SCOPE.ALL;
 
-/** Chương trình khuyến mãi: danh sách (main) + chi tiết / form thêm, sửa (sub). */
-function Promotion() {
+/** Khuyến mãi theo sản phẩm / theo hóa đơn: danh sách (main) + chi tiết / form thêm, sửa (sub). */
+function Promotion({ kind }: { kind: Kind }) {
+  const isOrder = kind === "order";
   const { isAdmin } = useAdminRole();
   const { request, groups, applyGroups, sortBy, sortDir, toggleSort, page, limit } =
     useAdvancedSearchState(20);
-  const { items, total, totalPages, summary, isLoading, mutate } =
-    useAdvancedSearch<PromotionType>("/api/promotion/search", request);
+  // mỗi trang chỉ lấy chương trình đúng loại (phạm vi ORDER hoặc khác ORDER)
+  const scopedRequest: AdvancedSearchRequest = useMemo(
+    () => ({
+      ...request,
+      groups: [
+        ...request.groups,
+        { logic: "AND", conditions: [{ field: "scope", operator: isOrder ? "=" : "!=", value: "ORDER" }] },
+      ],
+    }),
+    [request, isOrder],
+  );
+  const { items, total, totalPages, summary, isLoading, isValidating, error, mutate } =
+    useAdvancedSearch<PromotionType>("/api/promotion/search", scopedRequest);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mode, setMode] = useState<"detail" | "form">("detail");
-  const [form, setForm] = useState<FormState>(emptyForm());
+  const [form, setForm] = useState<FormState>(emptyForm(kind));
 
   const selected = items.find((p) => p.id === selectedId) ?? (mode === "detail" ? items[0] : undefined);
 
   const fields: SearchField[] = useMemo(
     () => [
-      { key: "discountValue", label: "Mức giảm", type: "number" },
-      { key: "startAt", label: "Ngày bắt đầu", type: "date" },
-      { key: "endAt", label: "Ngày kết thúc", type: "date" },
       {
         key: "state",
         label: "Trạng thái",
@@ -119,32 +143,44 @@ function Promotion() {
           .filter(([k]) => k !== "SOLD_OUT")
           .map(([value, v]) => ({ value, label: v.label })),
       },
-      {
-        key: "scope",
-        label: "Phạm vi",
-        type: "select",
-        options: Object.entries(PROMO_SCOPE).map(([value, label]) => ({ value, label })),
-      },
+      { key: "discountValue", label: "Mức giảm", type: "number", min: 0 },
+      ...(isOrder ? [{ key: "minOrderValue", label: "Đơn tối thiểu", type: "number" as const, min: 0, unit: "đ" }] : []),
+      { key: "startAt", label: "Ngày bắt đầu", type: "date" },
+      { key: "endAt", label: "Ngày kết thúc", type: "date" },
+      ...(isOrder
+        ? []
+        : [
+            {
+              key: "scope",
+              label: "Phạm vi",
+              type: "select" as const,
+              options: Object.entries(PROMO_SCOPE)
+                .filter(([value]) => value !== "ORDER")
+                .map(([value, label]) => ({ value, label })),
+            },
+          ]),
       {
         key: "discountType",
         label: "Hình thức",
         type: "select",
         options: [
           { value: "PERCENT", label: "Giảm theo %" },
-          { value: "FIXED", label: "Giảm số tiền / cuốn" },
+          { value: "FIXED", label: isOrder ? "Giảm số tiền / đơn" : "Giảm số tiền / cuốn" },
         ],
       },
-      { key: "orderCount", label: "Số đơn áp dụng", type: "number" },
-      { key: "discountTotal", label: "Tiền đã giảm", type: "number" },
-      { key: "revenue", label: "Doanh thu", type: "number" },
-      { key: "category", label: "Thể loại", type: "text" },
+      { key: "orderCount", label: "Số đơn áp dụng", type: "number", min: 0, step: 1, unit: "đơn" },
+      { key: "discountTotal", label: "Tiền đã giảm", type: "number", min: 0, unit: "đ" },
+      { key: "revenue", label: "Doanh thu", type: "number", min: 0, unit: "đ" },
+      ...(isOrder ? [] : [{ key: "category", label: "Thể loại", type: "text" as const }]),
+      ...(isOrder ? [] : [{ key: "book", label: "Tên sách áp dụng", type: "text" as const }]),
+      { key: "code", label: "Mã chương trình", type: "text" },
       { key: "name", label: "Tên chương trình", type: "text" },
     ],
-    [],
+    [isOrder],
   );
 
   const openCreate = () => {
-    setForm(emptyForm());
+    setForm(emptyForm(kind));
     setMode("form");
   };
   const openEdit = (p: PromotionType) => {
@@ -159,22 +195,18 @@ function Promotion() {
   return (
     <div className="bg-[#f1f4f9] min-h-full">
       <PageHeader
-        title={`Chương trình khuyến mãi (${formatNumber(total)})`}
-        breadcrumb={[{ label: "Khuyến mãi" }, { label: "Chương trình khuyến mãi" }]}
-        subtitle="Giảm giá sách theo % hoặc số tiền / cuốn, áp dụng cho mọi sách, theo thể loại hoặc sách chỉ định trong một khoảng thời gian. Giá bán = giá gốc − mức giảm có lợi nhất cho khách (giảm riêng của sách hoặc khuyến mãi)."
+        title={KIND_TITLE[kind]}
+        breadcrumb={[{ label: "Khuyến mãi" }, { label: KIND_TITLE[kind] }]}
         actions={
-          <>
-            <InputSearch />
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={openCreate}
-                className="rounded bg-[#C62028] px-3 py-[6px] text-[13px] font-medium text-white hover:bg-[#a81b22]"
-              >
-                + Tạo chương trình
-              </button>
-            )}
-          </>
+          isAdmin && (
+            <button
+              type="button"
+              onClick={openCreate}
+              className="bg-[#C62028] px-3 py-[6px] text-[13px] font-medium text-white hover:bg-[#a81b22]"
+            >
+              + Tạo chương trình
+            </button>
+          )
         }
       />
       <div className="p-2 space-y-2">
@@ -191,10 +223,24 @@ function Promotion() {
             { label: "Tổng tiền đã giảm cho khách", value: formatMoney(summary.discountTotal), strong: true },
           ]}
         />
-        <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} />
+        <AdvancedSearchPanel
+          fields={fields}
+          value={groups}
+          onApply={applyGroups}
+          resultCount={total}
+          isLoading={isLoading || isValidating}
+          hasError={!!error}
+          search={<InputSearch inline placeholder="Tìm theo mã, tên chương trình" />}
+        />
+
+        {error && <div role="alert" className="flex flex-wrap items-center gap-2 border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700">
+          Không tải được kết quả tìm kiếm. Vui lòng thử lại.
+          <button type="button" onClick={() => mutate()} className="font-semibold underline">Thử lại</button>
+          {groups.length > 0 && <button type="button" onClick={() => applyGroups([])} className="ml-auto underline">Xóa bộ lọc nâng cao</button>}
+        </div>}
 
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_430px] gap-2">
-          <div className="bg-white border border-gray-300 rounded">
+          <div className="bg-white border border-gray-300">
             <div className="overflow-auto max-h-[calc(100vh-300px)]">
               <table className="admin-table">
                 <thead>
@@ -202,7 +248,7 @@ function Promotion() {
                     {th("code", "Mã")}
                     {th("name", "Tên chương trình")}
                     {th("discountValue", "Mức giảm")}
-                    <th>Phạm vi</th>
+                    {isOrder ? th("minOrderValue", "Điều kiện") : <th>Phạm vi</th>}
                     {th("startAt", "Thời gian")}
                     <th>Trạng thái</th>
                     {th("orderCount", "Số đơn", "num")}
@@ -229,7 +275,7 @@ function Promotion() {
                       >
                         <td className="font-semibold">{p.code}</td>
                         <td className="wrap min-w-[150px]">{p.name}</td>
-                        <td className="wrap min-w-[110px] max-w-[150px]">{describeDiscount(p.discountType, p.discountValue, p.maxDiscount, true)}</td>
+                        <td className="wrap min-w-[110px] max-w-[150px]">{describeDiscount(p.discountType, p.discountValue, p.maxDiscount, !isOrder)}</td>
                         <td className="wrap min-w-[130px] max-w-[180px] text-[12px]">{scopeText(p)}</td>
                         <td>
                           {formatDate(p.startAt)} – {formatDate(p.endAt)}
@@ -245,7 +291,10 @@ function Promotion() {
                   ) : (
                     <tr>
                       <td colSpan={9} className="py-6 text-center text-gray-500">
-                        Không có chương trình phù hợp
+                        {error ? "Chưa tải được danh sách chương trình" : <>
+                          <p>Không có chương trình phù hợp</p>
+                          {groups.length > 0 && <button type="button" onClick={() => applyGroups([])} className="mt-2 text-[12px] text-[#C62028] hover:underline">Xóa bộ lọc nâng cao để tìm lại</button>}
+                        </>}
                       </td>
                     </tr>
                   )}
@@ -265,9 +314,10 @@ function Promotion() {
             <Pagination totalPages={totalPages} currentPage={page} limit={limit} totalItems={total} />
           </div>
 
-          <aside className="bg-white border border-gray-300 rounded self-start xl:sticky xl:top-[60px]">
+          <aside className="bg-white border border-gray-300 self-start xl:sticky xl:top-[60px]">
             {mode === "form" ? (
               <PromotionForm
+                kind={kind}
                 form={form}
                 setForm={setForm}
                 onCancel={() => setMode("detail")}
@@ -279,6 +329,7 @@ function Promotion() {
               />
             ) : selected ? (
               <PromotionDetailPanel
+                kind={kind}
                 promotion={selected}
                 canEdit={isAdmin}
                 onEdit={() => openEdit(selected)}
@@ -296,11 +347,13 @@ function Promotion() {
 
 /** Chi tiết chương trình: thông tin, hiệu quả, sách được giảm, hóa đơn đã áp dụng. */
 function PromotionDetailPanel({
+  kind,
   promotion,
   canEdit,
   onEdit,
   onChanged,
 }: {
+  kind: Kind;
   promotion: PromotionType;
   canEdit: boolean;
   onEdit: () => void;
@@ -309,7 +362,9 @@ function PromotionDetailPanel({
   const { data, mutate } = useSWR<PromotionDetail>(`${API}/${promotion.id}`, fetcher, {
     revalidateOnFocus: false,
   });
-  const [tab, setTab] = useState<"books" | "orders">("books");
+  const isOrder = kind === "order";
+  const [bookTab, setTab] = useState<"books" | "orders">("books");
+  const tab = isOrder ? "orders" : bookTab;
   const p = data?.promotion ?? promotion;
 
   const toggleStatus = async () => {
@@ -353,10 +408,10 @@ function PromotionDetailPanel({
         <Badge tone={PROMO_STATE[p.state]?.tone}>{PROMO_STATE[p.state]?.label}</Badge>
       </div>
 
-      <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded border border-gray-200 px-2 py-1.5 text-[12.5px]">
+      <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-2 gap-y-0.5 border border-gray-200 px-2 py-1.5 text-[12.5px]">
         <dt className="text-gray-500">Mức giảm</dt>
-        <dd className="font-semibold">{describeDiscount(p.discountType, p.discountValue, p.maxDiscount, true)}</dd>
-        <dt className="text-gray-500">Phạm vi</dt>
+        <dd className="font-semibold">{describeDiscount(p.discountType, p.discountValue, p.maxDiscount, !isOrder)}</dd>
+        <dt className="text-gray-500">{isOrder ? "Điều kiện" : "Phạm vi"}</dt>
         <dd>{scopeText(p)}</dd>
         <dt className="text-gray-500">Thời gian</dt>
         <dd>
@@ -369,11 +424,11 @@ function PromotionDetailPanel({
       <div className="grid grid-cols-2 gap-2">
         {[
           { label: "Số đơn áp dụng", value: formatNumber(p.orderCount) },
-          { label: "Số cuốn bán", value: formatNumber(p.quantity) },
+          { label: isOrder ? "Số cuốn trong đơn" : "Số cuốn bán", value: formatNumber(p.quantity) },
           { label: "Tiền đã giảm", value: formatMoney(p.discountTotal) },
           { label: "Doanh thu", value: formatMoney(p.revenue) },
         ].map((k) => (
-          <div key={k.label} className="rounded border border-gray-200 px-2 py-1">
+          <div key={k.label} className="border border-gray-200 px-2 py-1">
             <div className="text-[11px] uppercase text-gray-500">{k.label}</div>
             <div className="font-semibold tabular-nums">{k.value}</div>
           </div>
@@ -382,15 +437,15 @@ function PromotionDetailPanel({
 
       {canEdit && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={onEdit} className="rounded bg-[#C62028] px-3 py-[5px] text-white hover:bg-[#a81b22]">
+          <button type="button" onClick={onEdit} className="bg-[#C62028] px-3 py-[5px] text-white hover:bg-[#a81b22]">
             Sửa
           </button>
           {p.state !== "ENDED" && (
-            <button type="button" onClick={toggleStatus} className="rounded border border-gray-300 px-3 py-[5px] hover:bg-gray-50">
+            <button type="button" onClick={toggleStatus} className="border border-gray-300 px-3 py-[5px] hover:bg-gray-50">
               {p.status === 1 ? "Tạm dừng" : "Bật lại"}
             </button>
           )}
-          <button type="button" onClick={remove} className="ml-auto rounded border border-red-300 px-3 py-[5px] text-red-700 hover:bg-red-50">
+          <button type="button" onClick={remove} className="ml-auto border border-red-300 px-3 py-[5px] text-red-700 hover:bg-red-50">
             Xóa
           </button>
         </div>
@@ -398,7 +453,7 @@ function PromotionDetailPanel({
 
       <div className="flex border-b border-gray-200">
         {[
-          { key: "books" as const, label: `Sách được áp dụng (${data?.books.length ?? 0})` },
+          ...(isOrder ? [] : [{ key: "books" as const, label: `Sách được áp dụng (${data?.books.length ?? 0})` }]),
           { key: "orders" as const, label: `Hóa đơn đã áp dụng (${data?.orders.length ?? 0})` },
         ].map((t) => (
           <button
@@ -428,12 +483,7 @@ function PromotionDetailPanel({
             <tbody>
               {data.books.map((b) => (
                 <tr key={b.id}>
-                  <td className="wrap max-w-[220px]">
-                    {b.title}
-                    {!b.promotionWins && (
-                      <div className="text-[11px] text-gray-500">Giảm riêng của sách ({formatNumber(b.ownDiscount)}) lớn hơn</div>
-                    )}
-                  </td>
+                  <td className="wrap max-w-[220px]">{b.title}</td>
                   <td className="num">{formatNumber(b.price)}</td>
                   <td className="num">{formatNumber(b.promotionDiscount)}</td>
                   <td className="num font-semibold">{formatNumber(b.finalPrice)}</td>
@@ -483,16 +533,20 @@ function PromotionDetailPanel({
 
 /** Form thêm / sửa chương trình khuyến mãi. */
 function PromotionForm({
+  kind,
   form,
   setForm,
   onCancel,
   onSaved,
 }: {
+  kind: Kind;
   form: FormState;
   setForm: React.Dispatch<React.SetStateAction<FormState>>;
   onCancel: () => void;
   onSaved: (id: string) => void;
 }) {
+  const isOrder = kind === "order";
+  const unit = isOrder ? "đơn" : "cuốn";
   const { categories } = useGetCategories1();
   const bookRequest: AdvancedSearchRequest = useMemo(() => ({ groups: [], page: 1, limit: 500 }), []);
   const { items: books } = useAdvancedSearch<Book>("/api/book/admin/search", bookRequest);
@@ -517,7 +571,8 @@ function PromotionForm({
       discountType: form.discountType,
       discountValue: Number(form.discountValue),
       maxDiscount: form.discountType === "PERCENT" && form.maxDiscount ? Number(form.maxDiscount) : null,
-      scope: form.scope,
+      minOrderValue: isOrder ? Number(form.minOrderValue || 0) : 0,
+      scope: isOrder ? "ORDER" : form.scope,
       startAt: form.startAt,
       endAt: form.endAt,
       status: form.status,
@@ -537,13 +592,13 @@ function PromotionForm({
     }
   };
 
-  const input = "w-full border border-gray-300 rounded px-2 py-[5px] text-[13px] outline-none focus:border-blue-500";
+  const input = "w-full border border-gray-300 px-2 py-[5px] text-[13px] outline-none focus:border-blue-500";
   const label = "flex flex-col gap-0.5 text-[12px] text-gray-600";
 
   return (
     <form onSubmit={submit} className="space-y-2 p-3 text-[13px]">
       <div className="flex items-center justify-between">
-        <b>{form.id ? `Sửa chương trình ${form.code}` : "Tạo chương trình khuyến mãi"}</b>
+        <b>{form.id ? `Sửa chương trình ${form.code}` : `Tạo ${KIND_TITLE[kind].toLowerCase()}`}</b>
         <button type="button" onClick={onCancel} className="text-[12px] text-gray-600 hover:underline">
           Đóng
         </button>
@@ -551,7 +606,7 @@ function PromotionForm({
       <div className="grid grid-cols-2 gap-2">
         <label className={label}>
           Mã chương trình *
-          <input className={input} value={form.code} onChange={(e) => set("code", e.target.value.toUpperCase())} required maxLength={30} placeholder="KM-TET2027" />
+          <input className={input} value={form.code} onChange={(e) => set("code", e.target.value.toUpperCase())} required maxLength={30} placeholder={isOrder ? "HD-300K" : "KM-TET2027"} />
         </label>
         <label className={label}>
           Trạng thái
@@ -571,18 +626,24 @@ function PromotionForm({
         <label className={label}>
           Hình thức giảm
           <select className={input} value={form.discountType} onChange={(e) => set("discountType", e.target.value as FormState["discountType"])}>
-            <option value="PERCENT">Giảm theo % giá bán</option>
-            <option value="FIXED">Giảm số tiền / cuốn</option>
+            <option value="PERCENT">{isOrder ? "Giảm theo % giá trị đơn" : "Giảm theo % giá bán"}</option>
+            <option value="FIXED">Giảm số tiền / {unit}</option>
           </select>
         </label>
         <label className={label}>
-          {form.discountType === "PERCENT" ? "Phần trăm giảm (%) *" : "Số tiền giảm / cuốn (đ) *"}
+          {form.discountType === "PERCENT" ? "Phần trăm giảm (%) *" : `Số tiền giảm / ${unit} (đ) *`}
           <input className={input} type="number" min={1} max={form.discountType === "PERCENT" ? 100 : undefined} value={form.discountValue} onChange={(e) => set("discountValue", e.target.value)} required />
         </label>
         {form.discountType === "PERCENT" && (
-          <label className={`${label} col-span-2`}>
-            Giảm tối đa / cuốn (đ) – để trống nếu không giới hạn
+          <label className={`${label} ${isOrder ? "" : "col-span-2"}`}>
+            Giảm tối đa / {unit} (đ)
             <input className={input} type="number" min={0} value={form.maxDiscount} onChange={(e) => set("maxDiscount", e.target.value)} />
+          </label>
+        )}
+        {isOrder && (
+          <label className={`${label} ${form.discountType === "PERCENT" ? "" : "col-span-2"}`}>
+            Giá trị đơn tối thiểu (đ) *
+            <input className={input} type="number" min={0} value={form.minOrderValue} onChange={(e) => set("minOrderValue", e.target.value)} required />
           </label>
         )}
         <label className={label}>
@@ -595,6 +656,7 @@ function PromotionForm({
         </label>
       </div>
 
+      {!isOrder && (
       <div className="space-y-1">
         <div className="text-[12px] text-gray-600">Phạm vi áp dụng</div>
         <div className="flex gap-3">
@@ -605,7 +667,7 @@ function PromotionForm({
           ))}
         </div>
         {form.scope === "CATEGORY" && (
-          <div className="grid max-h-[160px] grid-cols-2 gap-1 overflow-auto rounded border border-gray-200 p-2">
+          <div className="grid max-h-[160px] grid-cols-2 gap-1 overflow-auto border border-gray-200 p-2">
             {categories.map((c) => (
               <label key={c.id} className="flex items-center gap-1">
                 <input type="checkbox" checked={form.categoryIds.includes(c.id ?? "")} onChange={() => toggle("categoryIds", c.id ?? "")} />
@@ -615,7 +677,7 @@ function PromotionForm({
           </div>
         )}
         {form.scope === "BOOK" && (
-          <div className="rounded border border-gray-200 p-2">
+          <div className="border border-gray-200 p-2">
             <input
               type="search"
               value={bookKeyword}
@@ -635,12 +697,13 @@ function PromotionForm({
           </div>
         )}
       </div>
+      )}
 
       <div className="flex gap-2 pt-1">
-        <button type="submit" disabled={saving} className="rounded bg-[#C62028] px-4 py-[6px] font-medium text-white hover:bg-[#a81b22] disabled:opacity-60">
+        <button type="submit" disabled={saving} className="bg-[#C62028] px-4 py-[6px] font-medium text-white hover:bg-[#a81b22] disabled:opacity-60">
           {saving ? "Đang lưu..." : form.id ? "Lưu thay đổi" : "Tạo chương trình"}
         </button>
-        <button type="button" onClick={onCancel} className="rounded border border-gray-300 px-3 py-[6px]">
+        <button type="button" onClick={onCancel} className="border border-gray-300 px-3 py-[6px]">
           Hủy
         </button>
       </div>

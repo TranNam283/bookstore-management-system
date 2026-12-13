@@ -92,45 +92,6 @@ function Book() {
     [categories, authors, publishers],
   );
 
-  const presets = useMemo(
-    () => [
-      {
-        label: "Giá 100k – 200k",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [
-              { field: "price", operator: ">=" as const, value: "100000" },
-              { field: "price", operator: "<=" as const, value: "200000" },
-            ],
-          },
-        ],
-      },
-      {
-        label: "Sắp hết hàng (tồn ≤ 10)",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [{ field: "stock", operator: "<=" as const, value: "10" }],
-          },
-        ],
-      },
-      {
-        label: "Đang giảm giá OR bán ≥ 50",
-        groups: [
-          {
-            logic: "OR" as const,
-            conditions: [
-              { field: "discount", operator: ">" as const, value: "0" },
-              { field: "totalSold", operator: ">=" as const, value: "50" },
-            ],
-          },
-        ],
-      },
-    ],
-    [],
-  );
-
   const handleDelete = async (id: string) => {
     if (!id) return;
     try {
@@ -234,7 +195,7 @@ function Book() {
         </div>
       </div>
 
-      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} presets={presets} />
+      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} />
 
       <div className="bg-white border border-gray-300">
         <div className="overflow-auto max-h-[calc(100vh-250px)]">

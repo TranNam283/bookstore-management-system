@@ -63,6 +63,7 @@ export function printInvoice(order: Order) {
     <tfoot>
       <tr><td colspan="6" class="r">Cộng tiền hàng (SL × Đơn giá)</td><td class="r">${money(order.subtotal)}</td></tr>
       <tr><td colspan="6" class="r">Giảm giá sản phẩm (khuyến mãi)</td><td class="r">-${money(order.discountTotal)}</td></tr>
+      ${order.orderDiscount ? `<tr><td colspan="6" class="r">Khuyến mãi hóa đơn${order.orderPromotionName ? ": " + esc(order.orderPromotionName) : ""}</td><td class="r">-${money(order.orderDiscount)}</td></tr>` : ""}
       ${order.voucherCode ? `<tr><td colspan="6" class="r">Voucher ${esc(order.voucherCode)}</td><td class="r">-${money(order.voucherDiscount)}</td></tr>` : ""}
       <tr class="total"><td colspan="6" class="r">TỔNG THANH TOÁN</td><td class="r">${money(order.total)}</td></tr>
     </tfoot>

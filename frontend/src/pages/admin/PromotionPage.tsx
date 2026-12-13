@@ -4,7 +4,7 @@ import Promotion from "../../components/admin/promotion/Promotion";
 function PromotionPage() {
   return (
     <LayoutPage>
-      <Promotion />
+      <Promotion kind="product" />
     </LayoutPage>
   );
 }

@@ -2,6 +2,7 @@ import axios from "axios";
 import useSWR from "swr";
 import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
+import { cleanGroups, parseSearchGroups } from "../../utils/advancedSearch";
 import type {
   AdvancedSearchRequest,
   SearchCondition,
@@ -10,15 +11,7 @@ import type {
 } from "../../types/type";
 
 /** Đọc nhóm điều kiện đã lưu trong URL (?adv=...) để F5 không mất bộ lọc. */
-export const parseGroups = (raw: string | null): SearchGroup[] => {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-};
+export const parseGroups = parseSearchGroups;
 
 /**
  * Trạng thái tìm kiếm nâng cao lưu trên URL: q, adv (nhóm điều kiện), page, limit, sortBy, sortDir.
@@ -56,12 +49,7 @@ export function useAdvancedSearchState(
   const applyGroups = useCallback(
     (next: SearchGroup[]) => {
       const params = new URLSearchParams(searchParams.toString());
-      const effective = next
-        .map((g) => ({
-          ...g,
-          conditions: g.conditions.filter((c) => c.field && c.value !== ""),
-        }))
-        .filter((g) => g.conditions.length > 0);
+      const effective = cleanGroups(next);
       if (effective.length) params.set("adv", JSON.stringify(effective));
       else params.delete("adv");
       params.set("page", "1");
@@ -95,7 +83,7 @@ const fetcher = ([url, body]: [string, string]) =>
 /** Gọi API tìm kiếm nâng cao (dữ liệu được backend lọc trên danh sách RAM). */
 export default function useAdvancedSearch<T>(endpoint: string, request: AdvancedSearchRequest) {
   const url = `${import.meta.env.VITE_BACKEND_URL}${endpoint}`;
-  const { data, error, isLoading, mutate } = useSWR<SearchResponse<T>>(
+  const { data, error, isLoading, isValidating, mutate } = useSWR<SearchResponse<T>>(
     [url, JSON.stringify(request)],
     fetcher,
     {
@@ -113,6 +101,7 @@ export default function useAdvancedSearch<T>(endpoint: string, request: Advanced
     cachedAt: data?.cachedAt,
     error,
     isLoading,
+    isValidating,
     mutate,
   };
 }
