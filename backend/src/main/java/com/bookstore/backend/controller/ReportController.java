@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -100,11 +101,16 @@ public class ReportController {
       @RequestParam(required = false) String by,
       @RequestParam(required = false) Integer fromYear,
       @RequestParam(required = false) Integer toYear,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate fromDate,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate toDate,
       @RequestParam(required = false) String measure,
       @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top) {
     PivotTable table =
-        statisticsService.getTable(type, year, by, fromYear, toYear, measure, rank, top);
+        statisticsService.getTable(
+            type, year, by, fromYear, toYear, fromDate, toDate, measure, rank, top);
     return file(excelService.writePivot(table), "thong-ke-" + type + "-" + stamp() + ".xlsx", XLSX);
   }
 
@@ -116,12 +122,17 @@ public class ReportController {
       @RequestParam(required = false) String by,
       @RequestParam(required = false) Integer fromYear,
       @RequestParam(required = false) Integer toYear,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate fromDate,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate toDate,
       @RequestParam(required = false) String measure,
       @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top,
       @RequestHeader(value = "Authorization", required = false) String authHeader) {
     PivotTable table =
-        statisticsService.getTable(type, year, by, fromYear, toYear, measure, rank, top);
+        statisticsService.getTable(
+            type, year, by, fromYear, toYear, fromDate, toDate, measure, rank, top);
     String preparedBy =
         currentUserResolver
             .resolve(authHeader)
@@ -163,6 +174,7 @@ public class ReportController {
     List<List<Object>> rows = new ArrayList<>();
     double sub = 0;
     double disc = 0;
+    double orderDisc = 0;
     double voucher = 0;
     double total = 0;
     for (OrderDTO o : orders) {
@@ -179,11 +191,13 @@ public class ReportController {
               o.getTotalQuantity() == null ? 0 : o.getTotalQuantity(),
               nz(o.getSubtotal()),
               nz(o.getDiscountTotal()),
+              nz(o.getOrderDiscount()),
               nn(o.getVoucherCode()),
               nz(o.getVoucherDiscount()),
               nz(o.getTotal())));
       sub += nz(o.getSubtotal());
       disc += nz(o.getDiscountTotal());
+      orderDisc += nz(o.getOrderDiscount());
       voucher += nz(o.getVoucherDiscount());
       total += nz(o.getTotal());
     }
@@ -202,6 +216,7 @@ public class ReportController {
                 .sum(),
             sub,
             disc,
+            orderDisc,
             "",
             voucher,
             total);
@@ -221,6 +236,7 @@ public class ReportController {
                 "Số cuốn",
                 "Tiền hàng",
                 "Giảm giá SP",
+                "Giảm theo HĐ",
                 "Voucher",
                 "Giảm voucher",
                 "Tổng tiền"),

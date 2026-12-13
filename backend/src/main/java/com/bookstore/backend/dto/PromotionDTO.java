@@ -21,7 +21,8 @@ public class PromotionDTO {
   private String discountType; // PERCENT | FIXED
   private Double discountValue;
   private Double maxDiscount;
-  private String scope; // ALL | CATEGORY | BOOK
+  private Double minOrderValue; // giá trị đơn tối thiểu (khuyến mãi theo hóa đơn)
+  private String scope; // ALL | CATEGORY | BOOK (theo sản phẩm) | ORDER (theo hóa đơn)
   private LocalDateTime startAt;
   private LocalDateTime endAt;
   private Integer status; // 1 bật, 0 tạm dừng

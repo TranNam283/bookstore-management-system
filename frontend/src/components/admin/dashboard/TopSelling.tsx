@@ -120,8 +120,8 @@ function TopSelling() {
             ))}
           </select>
         </label>
-        <Link to="/admin/statistics?tab=bestseller" className="ml-auto text-blue-700 hover:underline">
-          Phân tích theo kỳ & mùa vụ →
+        <Link to="/admin/statistics?tab=quarterlyTop" className="ml-auto text-blue-700 hover:underline">
+          Xem thống kê →
         </Link>
       </div>
 

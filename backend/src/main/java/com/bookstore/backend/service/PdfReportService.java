@@ -176,7 +176,13 @@ public class PdfReportService {
           for (String c : table.columns()) {
             t.addCell(cell(c, true, Element.ALIGN_CENTER, HEADER_BG));
           }
-          t.addCell(cell("TC", true, Element.ALIGN_CENTER, HEADER_BG));
+          // bảng không có cột thời gian (thống kê theo khoảng ngày) chỉ có một cột số tiền
+          t.addCell(
+              cell(
+                  table.columns().isEmpty() ? "Số tiền" : "TC",
+                  true,
+                  Element.ALIGN_CENTER,
+                  HEADER_BG));
 
           for (PivotRow r : table.rows()) {
             t.addCell(cell(r.label(), false, Element.ALIGN_LEFT, null));
@@ -276,6 +282,14 @@ public class PdfReportService {
           }
           addTotal(t, "Tiền hàng (trước giảm)", nz(o.getSubtotal()), false);
           addTotal(t, "Giảm giá sản phẩm (khuyến mãi)", -nz(o.getDiscountTotal()), false);
+          if (nz(o.getOrderDiscount()) > 0) {
+            addTotal(
+                t,
+                "Khuyến mãi hóa đơn"
+                    + (o.getOrderPromotionName() != null ? ": " + o.getOrderPromotionName() : ""),
+                -nz(o.getOrderDiscount()),
+                false);
+          }
           if (o.getVoucherCode() != null) {
             addTotal(t, "Voucher " + o.getVoucherCode(), -nz(o.getVoucherDiscount()), false);
           }

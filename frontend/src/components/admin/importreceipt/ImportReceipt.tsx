@@ -83,36 +83,6 @@ function ImportReceipt() {
     [suppliers],
   );
 
-  const presets = useMemo(
-    () => [
-      {
-        label: "Tiền nhập 1tr – 3tr",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [
-              { field: "totalAmount", operator: ">=" as const, value: "1000000" },
-              { field: "totalAmount", operator: "<=" as const, value: "3000000" },
-            ],
-          },
-        ],
-      },
-      {
-        label: "Nhập trong năm 2026",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [
-              { field: "createdAt", operator: ">=" as const, value: "2026-01-01" },
-              { field: "createdAt", operator: "<=" as const, value: "2026-12-31" },
-            ],
-          },
-        ],
-      },
-    ],
-    [],
-  );
-
   const selected = receipts.find((r) => r.id === selectedId) ?? receipts[0];
   const select = useCallback(
     (id: string) => {
@@ -147,7 +117,7 @@ function ImportReceipt() {
   return (
     <div className="bg-[#f1f4f9] min-h-full">
       <PageHeader
-        title={`Phiếu nhập hàng (${formatNumber(total)})`}
+        title="Phiếu nhập hàng"
         breadcrumb={[{ label: "Kho hàng" }, { label: "Nhập hàng" }]}
         subtitle={
           <>
@@ -168,7 +138,7 @@ function ImportReceipt() {
         }
       />
     <div className="p-2 space-y-2">
-      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} presets={presets} />
+      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} />
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_440px] gap-2">
         <div className="bg-white border border-gray-300">

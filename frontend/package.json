@@ -8,6 +8,7 @@
     "dev:test": "vite --mode test",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test:search": "node --test tests/advancedSearch.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

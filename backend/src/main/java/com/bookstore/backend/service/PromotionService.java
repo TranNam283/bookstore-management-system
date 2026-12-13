@@ -13,6 +13,7 @@ import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CategoryRepository;
 import com.bookstore.backend.repository.OrderDetailRepository;
+import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PromotionRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.utils.AdvancedFilter;
@@ -55,6 +56,7 @@ public class PromotionService {
   private final CategoryRepository categoryRepository;
   private final BookRepository bookRepository;
   private final OrderDetailRepository orderDetailRepository;
+  private final OrderRepository orderRepository;
   private final UserRepository userRepository;
   private final DataCacheRegistry cacheRegistry;
   private final ListCache<PromotionDTO> promotionCache;
@@ -65,12 +67,14 @@ public class PromotionService {
       CategoryRepository categoryRepository,
       BookRepository bookRepository,
       OrderDetailRepository orderDetailRepository,
+      OrderRepository orderRepository,
       UserRepository userRepository,
       DataCacheRegistry cacheRegistry) {
     this.promotionRepository = promotionRepository;
     this.categoryRepository = categoryRepository;
     this.bookRepository = bookRepository;
     this.orderDetailRepository = orderDetailRepository;
+    this.orderRepository = orderRepository;
     this.userRepository = userRepository;
     this.cacheRegistry = cacheRegistry;
     this.promotionCache =
@@ -94,6 +98,7 @@ public class PromotionService {
         .discountType(p.getDiscountType())
         .discountValue(p.getDiscountValue())
         .maxDiscount(p.getMaxDiscount())
+        .minOrderValue(p.getMinOrderValue() == null ? 0 : p.getMinOrderValue())
         .scope(p.getScope())
         .startAt(p.getStartAt())
         .endAt(p.getEndAt())
@@ -152,9 +157,15 @@ public class PromotionService {
 
   // ===================================================== tính giá
 
+  /** Khuyến mãi theo hóa đơn (giảm trên cả đơn) hay theo sản phẩm (giảm / cuốn). */
+  public static boolean isOrderScope(PromotionDTO p) {
+    return Promotion.SCOPE_ORDER.equals(p.getScope());
+  }
+
   /** Chương trình có áp dụng cho cuốn sách này không (theo phạm vi ALL / CATEGORY / BOOK). */
   public static boolean appliesTo(PromotionDTO p, String bookId, String categoryId) {
     return switch (p.getScope() == null ? Promotion.SCOPE_ALL : p.getScope()) {
+      case Promotion.SCOPE_ORDER -> false;
       case Promotion.SCOPE_CATEGORY ->
           categoryId != null && p.getCategoryIds().contains(categoryId);
       case Promotion.SCOPE_BOOK -> bookId != null && p.getBookIds().contains(bookId);
@@ -201,6 +212,24 @@ public class PromotionService {
         book.getDiscount() == null ? 0 : book.getDiscount());
   }
 
+  /**
+   * Khuyến mãi theo hóa đơn có lợi nhất cho đơn có giá trị {@code amount} (sau khuyến mãi sản
+   * phẩm): trong các chương trình đang chạy mà đơn đạt mức tối thiểu, lấy mức giảm lớn nhất.
+   */
+  public AppliedDiscount orderDiscountFor(double amount) {
+    AppliedDiscount best = AppliedDiscount.none(0);
+    for (PromotionDTO p : getRunning()) {
+      if (!isOrderScope(p) || amount < (p.getMinOrderValue() == null ? 0 : p.getMinOrderValue())) {
+        continue;
+      }
+      double discount = unitDiscount(p, amount);
+      if (discount > best.discount()) {
+        best = new AppliedDiscount(discount, p.getId(), p.getName());
+      }
+    }
+    return best;
+  }
+
   /** Tham chiếu entity để gắn vào dòng hóa đơn (không truy vấn thêm). */
   public Promotion getReference(String id) {
     return id == null ? null : promotionRepository.getReferenceById(id);
@@ -219,6 +248,7 @@ public class PromotionService {
         .text("book", PromotionDTO::getBookTitles)
         .number("status", PromotionDTO::getStatus)
         .number("discountValue", PromotionDTO::getDiscountValue)
+        .number("minOrderValue", PromotionDTO::getMinOrderValue)
         .number("orderCount", PromotionDTO::getOrderCount)
         .number("quantity", PromotionDTO::getQuantity)
         .number("discountTotal", PromotionDTO::getDiscountTotal)
@@ -296,9 +326,22 @@ public class PromotionService {
       throw new IllegalArgumentException("Thời gian kết thúc phải sau thời gian bắt đầu");
     }
     String scope = dto.getScope() == null ? Promotion.SCOPE_ALL : dto.getScope();
-    if (!Set.of(Promotion.SCOPE_ALL, Promotion.SCOPE_CATEGORY, Promotion.SCOPE_BOOK)
+    if (!Set.of(
+            Promotion.SCOPE_ALL,
+            Promotion.SCOPE_CATEGORY,
+            Promotion.SCOPE_BOOK,
+            Promotion.SCOPE_ORDER)
         .contains(scope)) {
       throw new IllegalArgumentException("Phạm vi áp dụng không hợp lệ");
+    }
+    if (Promotion.SCOPE_ORDER.equals(scope)
+        && (dto.getMinOrderValue() == null || dto.getMinOrderValue() < 0)) {
+      throw new IllegalArgumentException("Giá trị đơn tối thiểu không được để trống hoặc âm");
+    }
+    if (Promotion.SCOPE_ORDER.equals(scope)
+        && Promotion.FIXED.equals(dto.getDiscountType())
+        && dto.getDiscountValue() >= dto.getMinOrderValue()) {
+      throw new IllegalArgumentException("Số tiền giảm phải nhỏ hơn giá trị đơn tối thiểu");
     }
     if (Promotion.SCOPE_CATEGORY.equals(scope)
         && (dto.getCategoryIds() == null || dto.getCategoryIds().isEmpty())) {
@@ -331,6 +374,7 @@ public class PromotionService {
     p.setMaxDiscount(
         dto.getMaxDiscount() == null || dto.getMaxDiscount() == 0 ? null : dto.getMaxDiscount());
     p.setScope(scope);
+    p.setMinOrderValue(Promotion.SCOPE_ORDER.equals(scope) ? dto.getMinOrderValue() : 0.0);
     p.setStartAt(dto.getStartAt());
     p.setEndAt(dto.getEndAt());
     if (dto.getStatus() != null) {
@@ -374,6 +418,11 @@ public class PromotionService {
             .orElseThrow(
                 () -> new EntityNotFoundException("Chương trình khuyến mãi không tìm thấy"));
     validate(dto, id);
+    boolean wasOrder = Promotion.SCOPE_ORDER.equals(promotion.getScope());
+    if (wasOrder != Promotion.SCOPE_ORDER.equals(dto.getScope())) {
+      throw new IllegalArgumentException(
+          "Không thể đổi giữa khuyến mãi theo hóa đơn và khuyến mãi theo sản phẩm");
+    }
     apply(promotion, dto);
     Promotion saved = promotionRepository.save(promotion);
     // tên chương trình hiển thị trên dòng hóa đơn
@@ -402,7 +451,8 @@ public class PromotionService {
     if (!promotionRepository.existsById(id)) {
       throw new EntityNotFoundException("Chương trình khuyến mãi không tìm thấy");
     }
-    if (orderDetailRepository.existsByPromotion_Id(id)) {
+    if (orderDetailRepository.existsByPromotion_Id(id)
+        || orderRepository.existsByOrderPromotion_Id(id)) {
       throw new IllegalStateException(
           "Chương trình đã được áp dụng cho hóa đơn nên không thể xóa, hãy chuyển sang tạm dừng");
     }

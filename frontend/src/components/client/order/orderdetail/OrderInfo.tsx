@@ -201,6 +201,17 @@ function OrderInfo({ order, isLoading }: Props) {
                   </td>
                 </tr>
 
+                {(order?.orderDiscount ?? 0) > 0 && (
+                  <tr className="text-[0.95rem] text-[#C62028]">
+                    <td className="px-[20px] pt-[15px]">
+                      Khuyến mãi hóa đơn{order?.orderPromotionName ? <> <b>{order.orderPromotionName}</b></> : ""}:
+                    </td>
+                    <td className="px-[20px] pt-[15px]">
+                      -{(order?.orderDiscount ?? 0).toLocaleString("vi-VN")}₫
+                    </td>
+                  </tr>
+                )}
+
                 {order?.voucherCode && (
                   <tr className="text-[0.95rem] text-[#C62028]">
                     <td className="px-[20px] pt-[15px]">

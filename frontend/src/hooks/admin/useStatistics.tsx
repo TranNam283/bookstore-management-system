@@ -59,6 +59,33 @@ export default function useStatistics<R>(
   return { data, error, isLoading };
 }
 
+// ---------------------------------------------------------------- bảng chéo (hàng x cột + cột TC)
+
+export type PivotRow = { key: string; label: string; values: number[]; total: number };
+
+export type PivotTable = {
+  type: string;
+  title: string;
+  subtitle: string;
+  rowHeader: string;
+  unit: string;
+  columns: string[];
+  rows: PivotRow[];
+  columnTotals: number[];
+  grandTotal: number;
+  showTotalRow: boolean;
+};
+
+/** GET /api/statistics/table/{type}?query (bảng chéo tính trên danh sách RAM). */
+export function useStatisticsTable(type: string, query: string) {
+  const { data, error, isLoading } = useSWR<PivotTable>(
+    `${import.meta.env.VITE_BACKEND_URL}/api/statistics/table/${type}?${query}`,
+    fetcher,
+    { revalidateOnFocus: false, shouldRetryOnError: false, keepPreviousData: true },
+  );
+  return { data, error, isLoading };
+}
+
 // ---------------------------------------------------------------- hàng bán chạy
 
 export type TopBookRow = {
@@ -133,39 +160,9 @@ export type BestsellersResult = {
   best: BestsellerPeriodRow | null;
 };
 
-type SeasonalBase = {
-  rank: number;
-  byYear: Record<string, number>;
-  quantity: number;
-  revenue: number;
-  forecast: number;
-  trend: number | null;
-};
-
-export type SeasonalBookRow = SeasonalBase & {
-  bookId: string;
-  title: string;
-  image?: string | null;
-  category: string;
-  stock: number;
-  suggestedImport: number;
-};
-
-export type SeasonalCategoryRow = SeasonalBase & { name: string; bookCount: number; share: number };
-
-export type SeasonalResult = {
-  unit: "quarter" | "month";
-  index: number;
-  label: string;
-  years: { year: number; label: string; from: string; to: string; partial: boolean; quantity: number; revenue: number }[];
-  books: SeasonalBookRow[];
-  categories: SeasonalCategoryRow[];
-  summary: SalesSummary & { forecastQuantity: number; suggestedImport: number; forecastYears: number[] };
-};
-
 /** GET /api/statistics/{path}?params - bỏ qua tham số rỗng. */
 export function useStatisticsApi<T>(
-  path: "top-books" | "bestsellers" | "seasonal",
+  path: "top-books" | "bestsellers",
   params: Record<string, string | number | boolean | undefined | null>,
 ) {
   const query = new URLSearchParams();

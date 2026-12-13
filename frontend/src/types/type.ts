@@ -81,6 +81,9 @@ export interface Order {
   total: number; // tổng thanh toán (sau giảm)
   subtotal?: number; // tổng tiền trước giảm
   discountTotal?: number; // tổng tiền giảm theo sản phẩm (khuyến mãi / giảm giá sách)
+  orderPromotionId?: string | null; // khuyến mãi theo hóa đơn được áp dụng
+  orderPromotionName?: string | null;
+  orderDiscount?: number; // tiền giảm theo khuyến mãi hóa đơn
   voucherCode?: string | null; // mã giảm giá áp cho cả hóa đơn
   voucherDiscount?: number; // tiền giảm bằng voucher
   totalQuantity?: number;
@@ -277,6 +280,11 @@ export interface SearchField {
   label: string;
   type: "number" | "date" | "text" | "select";
   options?: { value: string; label: string }[];
+  hint?: string;
+  unit?: string;
+  min?: number;
+  max?: number;
+  step?: number;
 }
 
 // ---------------------------------------------------------------- kho hàng
@@ -356,7 +364,7 @@ export interface StaffDetail {
 
 // ---------------------------------------------------------------- khuyến mãi & voucher
 export type DiscountType = "PERCENT" | "FIXED";
-export type PromotionScope = "ALL" | "CATEGORY" | "BOOK";
+export type PromotionScope = "ALL" | "CATEGORY" | "BOOK" | "ORDER";
 export type PromoState = "RUNNING" | "UPCOMING" | "ENDED" | "PAUSED" | "SOLD_OUT";
 
 export interface Promotion {
@@ -367,6 +375,7 @@ export interface Promotion {
   discountType: DiscountType;
   discountValue: number;
   maxDiscount?: number | null;
+  minOrderValue?: number; // giá trị đơn tối thiểu (khuyến mãi theo hóa đơn)
   scope: PromotionScope;
   startAt: string;
   endAt: string;
@@ -452,6 +461,8 @@ export interface OrderQuote {
   items: { bookId: string; title: string; quantity: number; price: number; discount: number; promotionName?: string | null; lineTotal: number }[];
   subtotal: number;
   discountTotal: number;
+  orderDiscount: number;
+  orderPromotionName?: string | null;
   voucherDiscount: number;
   total: number;
   voucherCode?: string;

@@ -45,6 +45,10 @@ const STATUS_FILTERS: { label: string; value: string | null }[] = [
   { label: "Trả hàng", value: "5" },
 ];
 
+/** Tổng tiền giảm của hóa đơn: theo sản phẩm + theo hóa đơn + voucher. */
+const allDiscount = (o: { discountTotal?: number; orderDiscount?: number; voucherDiscount?: number }) =>
+  (o.discountTotal ?? 0) + (o.orderDiscount ?? 0) + (o.voucherDiscount ?? 0);
+
 function Order() {
   const [searchParams, setSearchParams] = useSearchParams();
   const statusParam = searchParams.get("status");
@@ -64,25 +68,12 @@ function Order() {
 
   const fields: SearchField[] = useMemo(
     () => [
-      { key: "total", label: "Tổng tiền", type: "number" },
-      { key: "subtotal", label: "Tiền trước giảm", type: "number" },
-      { key: "discountTotal", label: "Tiền giảm", type: "number" },
-      { key: "voucherDiscount", label: "Giảm voucher", type: "number" },
-      { key: "voucherCode", label: "Mã voucher", type: "text" },
-      { key: "totalQuantity", label: "Số cuốn", type: "number" },
-      { key: "createdAt", label: "Ngày đặt", type: "date" },
-      { key: "confirmedAt", label: "Ngày xác nhận", type: "date" },
+      { key: "orderCode", label: "Mã đơn", type: "text" },
       {
         key: "city",
         label: "Thành phố",
         type: "select",
         options: cities.map((c) => ({ value: c, label: c })),
-      },
-      {
-        key: "status",
-        label: "Trạng thái",
-        type: "select",
-        options: Object.entries(ORDER_STATUS).map(([v, l]) => ({ value: v, label: l })),
       },
       {
         key: "paymethod",
@@ -96,61 +87,10 @@ function Order() {
         type: "select",
         options: staffs.map((s) => ({ value: s.id, label: s.name })),
       },
-      { key: "orderCode", label: "Mã đơn", type: "text" },
-      { key: "fullname", label: "Người nhận", type: "text" },
-      { key: "accountEmail", label: "Email tài khoản", type: "text" },
-      { key: "bookTitle", label: "Tên sách trong đơn", type: "text" },
+      { key: "total", label: "Tổng tiền", type: "number", min: 0 },
+      { key: "createdAt", label: "Ngày đặt", type: "date" },
     ],
     [cities, paymethods, staffs],
-  );
-
-  const presets = useMemo(
-    () => [
-      {
-        label: "Tổng tiền 1tr – 2tr",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [
-              { field: "total", operator: ">=" as const, value: "1000000" },
-              { field: "total", operator: "<=" as const, value: "2000000" },
-            ],
-          },
-        ],
-      },
-      {
-        label: "TP.HCM hoặc Hà Nội",
-        groups: [
-          {
-            logic: "OR" as const,
-            conditions: [
-              { field: "city", operator: "=" as const, value: "Hồ Chí Minh" },
-              { field: "city", operator: "=" as const, value: "Hà Nội" },
-            ],
-          },
-        ],
-      },
-      {
-        label: "(1tr–2tr) AND (HCM OR HN)",
-        groups: [
-          {
-            logic: "AND" as const,
-            conditions: [
-              { field: "total", operator: ">=" as const, value: "1000000" },
-              { field: "total", operator: "<=" as const, value: "2000000" },
-            ],
-          },
-          {
-            logic: "OR" as const,
-            conditions: [
-              { field: "city", operator: "=" as const, value: "Hồ Chí Minh" },
-              { field: "city", operator: "=" as const, value: "Hà Nội" },
-            ],
-          },
-        ],
-      },
-    ],
-    [],
   );
 
   // chọn hóa đơn: lưu trên URL, mặc định chọn dòng đầu tiên
@@ -210,12 +150,11 @@ function Order() {
   return (
     <div className="bg-[#f1f4f9] min-h-full">
       <PageHeader
-        title={`Hóa đơn bán hàng (${formatNumber(total)})`}
+        title="Hóa đơn bán hàng"
         breadcrumb={[{ label: "Bán hàng" }, { label: "Hóa đơn" }]}
         subtitle="Chọn một hóa đơn để xem chi tiết từng món, lịch sử xử lý và in hóa đơn. Phím ↑/↓ để chuyển nhanh."
         actions={
           <>
-            <InputSearch />
             <button
               type="button"
               onClick={() =>
@@ -247,7 +186,12 @@ function Order() {
         ))}
       </div>
 
-      <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} presets={presets} />
+      <AdvancedSearchPanel
+        fields={fields}
+        value={groups}
+        onApply={applyGroups}
+        search={<InputSearch inline placeholder="Tìm mã đơn, người nhận, email, SĐT" />}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_460px] gap-2">
         {/* MAIN: danh sách hóa đơn */}
@@ -295,10 +239,11 @@ function Order() {
                       <td className="uppercase">{order.paymethod}</td>
                       <td className="num">{order.totalQuantity}</td>
                       <td className="num">{formatNumber(order.subtotal)}</td>
-                      <td className="num text-red-600" title={order.voucherCode ? `Giảm SP ${formatNumber(order.discountTotal)} + voucher ${order.voucherCode} ${formatNumber(order.voucherDiscount)}` : undefined}>
-                        {(order.discountTotal ?? 0) + (order.voucherDiscount ?? 0)
-                          ? `-${formatNumber((order.discountTotal ?? 0) + (order.voucherDiscount ?? 0))}`
-                          : "0"}
+                      <td
+                        className="num text-red-600"
+                        title={`Giảm SP ${formatNumber(order.discountTotal)} + giảm hóa đơn ${formatNumber(order.orderDiscount)} + voucher ${formatNumber(order.voucherDiscount)}`}
+                      >
+                        {allDiscount(order) ? `-${formatNumber(allDiscount(order))}` : "0"}
                         {order.voucherCode && <span className="ml-1 rounded bg-red-50 px-1 text-[10.5px] font-semibold">V</span>}
                       </td>
                       <td className="num font-semibold">{formatNumber(order.total)}</td>
@@ -323,9 +268,7 @@ function Order() {
                     <td className="num">{formatNumber(summary.totalQuantity)}</td>
                     <td className="num">{formatNumber(summary.subtotal)}</td>
                     <td className="num">
-                      {(summary.discountTotal ?? 0) + (summary.voucherDiscount ?? 0)
-                        ? `-${formatNumber((summary.discountTotal ?? 0) + (summary.voucherDiscount ?? 0))}`
-                        : "0"}
+                      {allDiscount(summary) ? `-${formatNumber(allDiscount(summary))}` : "0"}
                     </td>
                     <td className="num">{formatNumber(summary.total)}</td>
                     <td colSpan={2}></td>
@@ -417,6 +360,14 @@ function Order() {
                       {selected.discountTotal ? `-${formatMoney(selected.discountTotal)}` : formatMoney(0)}
                     </td>
                   </tr>
+                  {(selected.orderDiscount ?? 0) > 0 && (
+                    <tr>
+                      <td colSpan={4}>
+                        Khuyến mãi hóa đơn <b>{selected.orderPromotionName}</b>
+                      </td>
+                      <td className="num text-red-600">-{formatMoney(selected.orderDiscount)}</td>
+                    </tr>
+                  )}
                   {selected.voucherCode && (
                     <tr>
                       <td colSpan={4}>

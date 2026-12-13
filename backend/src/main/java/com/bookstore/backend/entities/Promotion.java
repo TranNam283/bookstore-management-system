@@ -21,8 +21,13 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Chương trình khuyến mãi: giảm giá sách theo % (có mức trần) hoặc số tiền / cuốn, áp dụng cho mọi
- * sách (ALL), theo thể loại (CATEGORY) hoặc sách chỉ định (BOOK) trong một khoảng thời gian.
+ * Chương trình khuyến mãi trong một khoảng thời gian, giảm theo % (có mức trần) hoặc số tiền:
+ *
+ * <ul>
+ *   <li>theo sản phẩm: giảm / cuốn cho mọi sách (ALL), theo thể loại (CATEGORY) hoặc sách chỉ định
+ *       (BOOK);
+ *   <li>theo hóa đơn (ORDER): giảm trên cả hóa đơn khi giá trị đơn đạt {@code minOrderValue}.
+ * </ul>
  */
 @Entity
 @Table(name = "promotion")
@@ -38,6 +43,7 @@ public class Promotion {
   public static final String SCOPE_ALL = "ALL";
   public static final String SCOPE_CATEGORY = "CATEGORY";
   public static final String SCOPE_BOOK = "BOOK";
+  public static final String SCOPE_ORDER = "ORDER";
 
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
@@ -58,7 +64,12 @@ public class Promotion {
   @Column(nullable = false)
   private Double discountValue;
 
-  private Double maxDiscount; // mức giảm tối đa / cuốn khi giảm theo %
+  private Double maxDiscount; // mức giảm tối đa (/ cuốn hoặc / hóa đơn) khi giảm theo %
+
+  // giá trị đơn tối thiểu để được giảm (chỉ dùng cho khuyến mãi theo hóa đơn)
+  @Builder.Default
+  @Column(nullable = false)
+  private Double minOrderValue = 0.0;
 
   @Builder.Default
   @Column(nullable = false, length = 10)

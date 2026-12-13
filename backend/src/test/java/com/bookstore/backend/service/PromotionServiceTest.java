@@ -16,6 +16,7 @@ import com.bookstore.backend.entities.Promotion;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CategoryRepository;
 import com.bookstore.backend.repository.OrderDetailRepository;
+import com.bookstore.backend.repository.OrderRepository;
 import com.bookstore.backend.repository.PromotionRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.service.PromotionService.AppliedDiscount;
@@ -40,6 +41,7 @@ class PromotionServiceTest {
   @Mock private CategoryRepository categoryRepository;
   @Mock private BookRepository bookRepository;
   @Mock private OrderDetailRepository orderDetailRepository;
+  @Mock private OrderRepository orderRepository;
   @Mock private UserRepository userRepository;
 
   private PromotionService promotionService;
@@ -87,8 +89,17 @@ class PromotionServiceTest {
         promotion("p-ended", "PERCENT", 80, null, "ALL", NOW.minusDays(9), NOW.minusDays(1), 1);
     Promotion upcoming =
         promotion("p-next", "PERCENT", 70, null, "ALL", NOW.plusDays(1), NOW.plusDays(9), 1);
+    // khuyến mãi theo hóa đơn: đơn từ 300.000 giảm 20.000; đơn từ 500.000 giảm 5% (tối đa 50.000)
+    Promotion order300 =
+        promotion("p-o300", "FIXED", 20000, null, "ORDER", NOW.minusDays(1), NOW.plusDays(1), 1);
+    order300.setMinOrderValue(300000.0);
+    Promotion order500 =
+        promotion("p-o500", "PERCENT", 5, 50000.0, "ORDER", NOW.minusDays(1), NOW.plusDays(1), 1);
+    order500.setMinOrderValue(500000.0);
     when(promotionRepository.findAll(any(Sort.class)))
-        .thenReturn(List.of(allPercent, novelPercent, hpFixed, paused, ended, upcoming));
+        .thenReturn(
+            List.of(
+                allPercent, novelPercent, hpFixed, paused, ended, upcoming, order300, order500));
 
     promotionService =
         new PromotionService(
@@ -96,6 +107,7 @@ class PromotionServiceTest {
             categoryRepository,
             bookRepository,
             orderDetailRepository,
+            orderRepository,
             userRepository,
             new DataCacheRegistry()) {
           @Override
@@ -113,7 +125,7 @@ class PromotionServiceTest {
     assertEquals("PAUSED", find(all, "p-paused").getState());
     assertEquals("ENDED", find(all, "p-ended").getState());
     assertEquals("UPCOMING", find(all, "p-next").getState());
-    assertEquals(3, promotionService.getRunning().size());
+    assertEquals(5, promotionService.getRunning().size());
   }
 
   private static PromotionDTO find(List<PromotionDTO> list, String id) {
@@ -142,6 +154,56 @@ class PromotionServiceTest {
     AppliedDiscount own = promotionService.discountFor("b-x", sport.getId(), 100000, 25000);
     assertEquals(25000, own.discount());
     assertNull(own.promotionId());
+  }
+
+  // Khuyến mãi theo hóa đơn: không giảm / cuốn; giảm trên đơn đạt mức tối thiểu, lấy mức lớn nhất
+  @Test
+  void orderDiscountFor_shouldPickBestEligibleOrderPromotion() {
+    assertNull(promotionService.orderDiscountFor(250000).promotionId()); // chưa đạt 300.000
+    AppliedDiscount d300 = promotionService.orderDiscountFor(300000);
+    assertEquals(20000, d300.discount());
+    assertEquals("p-o300", d300.promotionId());
+    // 600.000: cố định 20.000 vs 5% = 30.000 -> 30.000
+    AppliedDiscount d600 = promotionService.orderDiscountFor(600000);
+    assertEquals(30000, d600.discount());
+    assertEquals("p-o500", d600.promotionId());
+    // 2.000.000: 5% = 100.000 nhưng tối đa 50.000
+    assertEquals(50000, promotionService.orderDiscountFor(2000000).discount());
+    // chương trình theo hóa đơn không làm giảm giá từng cuốn
+    assertEquals(
+        "p-all", promotionService.discountFor("b-x", sport.getId(), 100000, 0).promotionId());
+  }
+
+  @Test
+  void create_shouldRequireMinOrderValueForOrderScope() {
+    PromotionDTO dto =
+        PromotionDTO.builder()
+            .code("HD-TEST")
+            .name("Test")
+            .discountType("FIXED")
+            .discountValue(10000.0)
+            .scope("ORDER")
+            .minOrderValue(-1.0)
+            .startAt(NOW)
+            .endAt(NOW.plusDays(1))
+            .build();
+    assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
+  }
+
+  @Test
+  void create_shouldRejectFixedOrderDiscountNotBelowMinOrderValue() {
+    PromotionDTO dto =
+        PromotionDTO.builder()
+            .code("HD-TEST")
+            .name("Test")
+            .discountType("FIXED")
+            .discountValue(50000.0)
+            .scope("ORDER")
+            .minOrderValue(50000.0)
+            .startAt(NOW)
+            .endAt(NOW.plusDays(1))
+            .build();
+    assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
   }
 
   @Test
@@ -192,5 +254,10 @@ class PromotionServiceTest {
     when(orderDetailRepository.existsByPromotion_Id("p-all")).thenReturn(true);
     assertThrows(IllegalStateException.class, () -> promotionService.delete("p-all"));
     verify(promotionRepository, never()).deleteById("p-all");
+
+    when(promotionRepository.existsById("p-o300")).thenReturn(true);
+    when(orderRepository.existsByOrderPromotion_Id("p-o300")).thenReturn(true);
+    assertThrows(IllegalStateException.class, () -> promotionService.delete("p-o300"));
+    verify(promotionRepository, never()).deleteById("p-o300");
   }
 }

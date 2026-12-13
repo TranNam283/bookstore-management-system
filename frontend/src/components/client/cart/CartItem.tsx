@@ -1,4 +1,5 @@
 import Image from "../../Image";
+import OrderPromotionHint from "./OrderPromotionHint";
 import { useMemo } from "react";
 import { HiOutlineMinusSmall } from "react-icons/hi2";
 import { HiOutlinePlusSmall } from "react-icons/hi2";
@@ -242,6 +243,10 @@ function CartItem({ cart, mutate }: Props) {
                 <div className=" flex justify-between items-center">
                   <h4>Tổng cộng</h4>
                   <h4>{totalPrice.toLocaleString("vi-VN")}₫</h4>
+                </div>
+
+                <div className="mt-3">
+                  <OrderPromotionHint amount={totalPrice} showApplied />
                 </div>
 
                 <hr className="border-gray-300 my-[20px]" />

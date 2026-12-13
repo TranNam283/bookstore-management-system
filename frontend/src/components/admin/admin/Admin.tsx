@@ -131,7 +131,7 @@ function Admin() {
   return (
     <div className="bg-[#f1f4f9] min-h-full">
       <PageHeader
-        title={`Nhân viên / quản trị (${formatNumber(total)})`}
+        title="Nhân viên / quản trị"
         breadcrumb={[{ label: "Người dùng" }, { label: "Nhân viên" }]}
         subtitle={
           <>

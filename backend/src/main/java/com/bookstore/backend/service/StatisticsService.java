@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAdjusters;
@@ -26,6 +27,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -880,66 +882,142 @@ public class StatisticsService {
     return by == null ? "quarter" : by.trim().toLowerCase(Locale.ROOT);
   }
 
-  /**
-   * Mẫu b) Tổng thu (hóa đơn giao thành công) / tổng chi (phiếu nhập) / lợi nhuận theo quý (hoặc
-   * tháng) của một năm, cột TC.
-   */
+  /** Mẫu b) theo quý (hoặc tháng) của một năm. */
   public PivotTable getFinanceTable(int year, String by) {
+    return getFinanceTable(year, by, year, year);
+  }
+
+  /**
+   * Mẫu b) Tổng thu (hóa đơn giao thành công) / tổng chi (phiếu nhập còn hiệu lực) / lợi nhuận =
+   * thu - chi. Cột thời gian nằm ngang: T1..T12 hoặc Q1..Q4 của năm {@code year}, hoặc các năm
+   * {@code fromYear}..{@code toYear}; cột TC = tổng của hàng.
+   */
+  public PivotTable getFinanceTable(int year, String by, int fromYear, int toYear) {
     String unit = normalizeBy(by);
-    List<String> columns = "month".equals(unit) ? monthColumns() : quarterColumns();
+    boolean byYear = "year".equals(unit);
+    List<String> columns =
+        switch (unit) {
+          case "month" -> monthColumns();
+          case "year" -> yearColumns(fromYear, toYear);
+          default -> quarterColumns();
+        };
+    Predicate<LocalDate> inScope =
+        d -> byYear ? d.getYear() >= fromYear && d.getYear() <= toYear : d.getYear() == year;
+    String unitName = byYear ? "năm" : "month".equals(unit) ? "tháng" : "quý";
+    return financeTable(
+        FINANCE_TITLE + " theo " + unitName,
+        byYear ? "Năm " + fromYear + " - " + toYear : "Năm " + year,
+        byYear ? "Năm" : "Năm " + year,
+        columns,
+        inScope,
+        d -> columnOf(d, unit));
+  }
+
+  /**
+   * Mẫu 1) Tổng tiền hóa đơn từ ngày A đến ngày B (tính cả hai ngày): chỉ ba con số của cả khoảng
+   * (tổng thu, tổng chi, lợi nhuận), không chia chi tiết theo kỳ: bảng không có cột thời gian, giá
+   * trị nằm ở cột tổng của từng hàng.
+   */
+  public PivotTable getFinanceTable(LocalDate fromDate, LocalDate toDate) {
+    if (fromDate == null || toDate == null) {
+      throw new IllegalArgumentException("Chọn đủ từ ngày và đến ngày");
+    }
+    if (fromDate.isAfter(toDate)) {
+      throw new IllegalArgumentException("Từ ngày phải trước hoặc bằng đến ngày");
+    }
+    // gom cả khoảng vào một cột rồi bỏ cột đó đi, chỉ giữ tổng của từng hàng
+    PivotTable range =
+        financeTable(
+            FINANCE_TITLE + " theo khoảng thời gian",
+            "Từ ngày " + DAY_FORMAT.format(fromDate) + " đến ngày " + DAY_FORMAT.format(toDate),
+            "Khoản mục",
+            List.of("range"),
+            d -> !d.isBefore(fromDate) && !d.isAfter(toDate),
+            d -> "range");
+    List<PivotRow> totals =
+        range.rows().stream()
+            .map(r -> new PivotRow(r.key(), r.label(), List.of(), r.total()))
+            .toList();
+    return buildTable(
+        range.type(),
+        range.title(),
+        range.subtitle(),
+        range.rowHeader(),
+        range.unit(),
+        List.of(),
+        totals,
+        false,
+        null);
+  }
+
+  /**
+   * Dựng bảng thu / chi / lợi nhuận: tổng thu = hóa đơn giao thành công, tổng chi = phiếu nhập còn
+   * hiệu lực, lợi nhuận = thu - chi; chỉ tính chứng từ có ngày lập thuộc {@code inScope}.
+   */
+  private PivotTable financeTable(
+      String title,
+      String subtitle,
+      String rowHeader,
+      List<String> columns,
+      Predicate<LocalDate> inScope,
+      Function<LocalDate, String> columnOf) {
+    Predicate<LocalDateTime> inScopeTime = t -> t != null && inScope.test(t.toLocalDate());
     List<OrderDTO> orders =
         deliveredOrders(orderService.getCachedOrders()).stream()
-            .filter(o -> o.getCreatedAt() != null && o.getCreatedAt().getYear() == year)
+            .filter(o -> inScopeTime.test(o.getCreatedAt()))
             .toList();
     List<ImportReceiptDTO> receipts =
-        activeReceipts().stream()
-            .filter(r -> r.getCreatedAt() != null && r.getCreatedAt().getYear() == year)
-            .toList();
+        activeReceipts().stream().filter(r -> inScopeTime.test(r.getCreatedAt())).toList();
 
     PivotRow revenue =
         rowOrEmpty(
             pivotRows(
                 orders,
                 o -> "revenue",
-                o -> "Tổng thu",
-                o -> columnOf(dateOf(o.getCreatedAt()), unit),
+                o -> REVENUE_LABEL,
+                o -> columnOf.apply(dateOf(o.getCreatedAt())),
                 o -> nz(o.getTotal()),
                 columns),
             "revenue",
-            "Tổng thu",
+            REVENUE_LABEL,
             columns.size());
     PivotRow cost =
         rowOrEmpty(
             pivotRows(
                 receipts,
                 r -> "cost",
-                r -> "Tổng chi",
-                r -> columnOf(dateOf(r.getCreatedAt()), unit),
+                r -> COST_LABEL,
+                r -> columnOf.apply(dateOf(r.getCreatedAt())),
                 r -> nz(r.getTotalAmount()),
                 columns),
             "cost",
-            "Tổng chi",
+            COST_LABEL,
             columns.size());
     List<Double> profitValues = new ArrayList<>();
     for (int c = 0; c < columns.size(); c++) {
       profitValues.add(revenue.values().get(c) - cost.values().get(c));
     }
     PivotRow profit =
-        new PivotRow("profit", "Lợi nhuận", profitValues, revenue.total() - cost.total());
+        new PivotRow("profit", PROFIT_LABEL, profitValues, revenue.total() - cost.total());
 
-    PivotTable table =
-        buildTable(
-            "finance",
-            "Thống kê tổng tiền hóa đơn theo " + ("month".equals(unit) ? "tháng" : "quý"),
-            "Năm " + year,
-            String.valueOf(year),
-            "đ",
-            columns,
-            List.of(revenue, cost, profit),
-            false,
-            null);
-    return table;
+    return buildTable(
+        "finance",
+        title,
+        subtitle,
+        rowHeader,
+        "đ",
+        columns,
+        List.of(revenue, cost, profit),
+        false,
+        null);
   }
+
+  private static final String FINANCE_TITLE = "Thống kê tổng tiền hóa đơn";
+  private static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+  private static final String REVENUE_LABEL = "Tổng thu";
+  private static final String COST_LABEL = "Tổng chi";
+  private static final String PROFIT_LABEL = "Lợi nhuận";
 
   private static PivotRow rowOrEmpty(List<PivotRow> rows, String key, String label, int size) {
     if (!rows.isEmpty()) {
@@ -954,26 +1032,42 @@ public class StatisticsService {
 
   /** Mẫu c) Tổng tiền hóa đơn (giao thành công) theo nhân viên xác nhận đơn và năm. */
   public PivotTable getStaffTable(int fromYear, int toYear) {
-    List<String> columns = yearColumns(fromYear, toYear);
+    return getStaffTable(fromYear, "year", fromYear, toYear);
+  }
+
+  /**
+   * Mẫu 2) Tổng tiền hóa đơn (giao thành công) theo nhân viên xác nhận đơn và quý (Q1..Q4 của năm
+   * {@code year}) hoặc theo năm ({@code fromYear}..{@code toYear}); có cột TC và dòng TC.
+   */
+  public PivotTable getStaffTable(int year, String by, int fromYear, int toYear) {
+    String unit = "year".equals(normalizeBy(by)) ? "year" : "quarter";
+    boolean byYear = "year".equals(unit);
+    List<String> columns = byYear ? yearColumns(fromYear, toYear) : quarterColumns();
+    List<OrderDTO> orders =
+        deliveredOrders(orderService.getCachedOrders()).stream()
+            .filter(o -> byYear || (o.getCreatedAt() != null && o.getCreatedAt().getYear() == year))
+            .toList();
     List<PivotRow> rows =
         pivotRows(
-            deliveredOrders(orderService.getCachedOrders()),
+            orders,
             o -> o.getStaffId() == null ? "" : o.getStaffId(),
-            o -> o.getStaffId() == null ? "(Chưa ghi nhận nhân viên)" : o.getStaffName(),
-            o -> columnOf(dateOf(o.getCreatedAt()), "year"),
+            o -> o.getStaffId() == null ? NO_STAFF_LABEL : o.getStaffName(),
+            o -> columnOf(dateOf(o.getCreatedAt()), unit),
             o -> nz(o.getTotal()),
             columns);
     return buildTable(
         "staff",
-        "Thống kê tổng tiền hóa đơn theo nhân viên và năm",
-        "Năm " + fromYear + " - " + toYear,
-        "Nhân viên",
+        "Thống kê tổng tiền hóa đơn theo nhân viên và " + (byYear ? "năm" : "quý"),
+        byYear ? "Năm " + fromYear + " - " + toYear : "Năm " + year,
+        byYear ? "Nhân viên" : "Năm " + year,
         "đ",
         columns,
         rows,
         true,
         rows);
   }
+
+  private static final String NO_STAFF_LABEL = "Chưa có nhân viên xác nhận";
 
   /**
    * Mẫu d) Tổng tiền (hoặc số cuốn) bán theo sản phẩm và quý của một năm; sắp theo TC giảm dần
@@ -1056,7 +1150,7 @@ public class StatisticsService {
             + " theo sản phẩm và "
             + unitName,
         byYear ? "Năm " + fromYear + " - " + toYear : "Năm " + year,
-        "Sản phẩm",
+        byYear ? "Sản phẩm" : "Năm " + year,
         quantity ? "cuốn" : "đ",
         columns,
         rows,
@@ -1081,10 +1175,9 @@ public class StatisticsService {
     List<PivotRow> rows =
         pivotRows(
             orders,
+            // khóa là email tài khoản (phân biệt khách trùng tên), nhãn chỉ là họ tên
             o -> o.getAccountEmail() == null ? o.getFullname() : o.getAccountEmail(),
-            o ->
-                o.getFullname()
-                    + (o.getAccountEmail() == null ? "" : " (" + o.getAccountEmail() + ")"),
+            OrderDTO::getFullname,
             o -> columnOf(dateOf(o.getCreatedAt()), unit),
             o -> nz(o.getTotal()),
             columns);
@@ -1094,7 +1187,7 @@ public class StatisticsService {
         "customer",
         "Thống kê tổng tiền hóa đơn theo khách hàng và " + ("year".equals(unit) ? "năm" : "quý"),
         "year".equals(unit) ? "Năm " + fromYear + " - " + toYear : "Năm " + year,
-        "Khách hàng",
+        "year".equals(unit) ? "Khách hàng" : "Năm " + year,
         "đ",
         columns,
         rows,
@@ -1133,13 +1226,37 @@ public class StatisticsService {
       String measure,
       String rank,
       Integer top) {
+    return getTable(type, year, by, fromYear, toYear, null, null, measure, rank, top);
+  }
+
+  /**
+   * Như trên; bảng finance với {@code by=range} thống kê từ ngày {@code fromDate} đến ngày {@code
+   * toDate} (mặc định: đầu năm {@code year} đến hôm nay).
+   */
+  public PivotTable getTable(
+      String type,
+      Integer year,
+      String by,
+      Integer fromYear,
+      Integer toYear,
+      LocalDate fromDate,
+      LocalDate toDate,
+      String measure,
+      String rank,
+      Integer top) {
     int y = year != null ? year : LocalDate.now().getYear();
     int from = fromYear != null ? fromYear : y - 2;
     int to = toYear != null ? toYear : y;
     int limit = top == null ? 0 : top;
+    boolean byRange = "range".equals(normalizeBy(by));
     return switch (type == null ? "" : type) {
-      case "finance" -> getFinanceTable(y, by);
-      case "staff" -> getStaffTable(from, to);
+      case "finance" ->
+          byRange
+              ? getFinanceTable(
+                  fromDate != null ? fromDate : LocalDate.of(y, 1, 1),
+                  toDate != null ? toDate : LocalDate.now())
+              : getFinanceTable(y, by, from, to);
+      case "staff" -> getStaffTable(y, by, from, to);
       case "product" -> getProductTable(y, by, from, to, measure, rank, limit);
       case "customer" -> getCustomerTable(y, by, from, to, limit);
       default ->
@@ -1176,6 +1293,23 @@ public class StatisticsService {
         e.setRevenue(e.getRevenue() + nz(item.getLineTotal()));
       }
     }
+    // khuyến mãi theo hóa đơn: tiền giảm trên cả đơn, doanh thu = tổng thanh toán của đơn
+    for (OrderDTO order : orderService.getCachedOrders()) {
+      if (order.getOrderPromotionId() == null
+          || order.getStatus() == null
+          || !SOLD_STATUSES.contains(order.getStatus())) {
+        continue;
+      }
+      PromotionDTO e =
+          effects.computeIfAbsent(order.getOrderPromotionId(), k -> new PromotionDTO());
+      ordersByPromotion
+          .computeIfAbsent(order.getOrderPromotionId(), k -> new HashSet<>())
+          .add(Objects.requireNonNullElse(order.getId(), order.getOrderCode()));
+      e.setQuantity(
+          e.getQuantity() + (order.getTotalQuantity() == null ? 0 : order.getTotalQuantity()));
+      e.setDiscountTotal(e.getDiscountTotal() + nz(order.getOrderDiscount()));
+      e.setRevenue(e.getRevenue() + nz(order.getTotal()));
+    }
     ordersByPromotion.forEach((id, orders) -> effects.get(id).setOrderCount(orders.size()));
     return effects;
   }
@@ -1187,12 +1321,25 @@ public class StatisticsService {
       if (order.getItems() == null) {
         continue;
       }
+      Map<String, Object> row = new LinkedHashMap<>();
+      if (promotionId.equals(order.getOrderPromotionId())) {
+        // khuyến mãi theo hóa đơn: giảm trên cả đơn
+        row.put("orderId", order.getId());
+        row.put("orderCode", order.getOrderCode());
+        row.put("createdAt", order.getCreatedAt());
+        row.put("customer", order.getFullname());
+        row.put("status", order.getStatus());
+        row.put("quantity", order.getTotalQuantity() == null ? 0 : order.getTotalQuantity());
+        row.put("discountAmount", nz(order.getOrderDiscount()));
+        row.put("lineTotal", nz(order.getTotal()));
+        rows.add(row);
+        continue;
+      }
       List<OrderDetailDTO> lines =
           order.getItems().stream().filter(i -> promotionId.equals(i.getPromotionId())).toList();
       if (lines.isEmpty()) {
         continue;
       }
-      Map<String, Object> row = new LinkedHashMap<>();
       row.put("orderId", order.getId());
       row.put("orderCode", order.getOrderCode());
       row.put("createdAt", order.getCreatedAt());

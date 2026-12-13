@@ -328,6 +328,34 @@ span {
   text-align: left;
   border-bottom: 1px solid #cbd5e1;
 }
+/* Bảng tổng tiền hóa đơn (thu – chi – lợi nhuận): hàng cao hơn, cột tên dòng đứng yên khi cuộn ngang */
+.admin-table.finance-table th,
+.admin-table.finance-table td {
+  padding: 9px 10px !important;
+}
+.admin-table.finance-table th:first-child,
+.admin-table.finance-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  box-shadow: inset -1px 0 0 #e5e7eb;
+}
+.admin-table.finance-table thead th:first-child {
+  z-index: 3;
+  background: #e9edf2;
+}
+/* dòng Tổng cộng luôn hiện ở đáy khi cuộn bảng dài */
+.admin-table.finance-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #f1f5f9;
+}
+.admin-table.finance-table tfoot td:first-child {
+  z-index: 3;
+  background: #f1f5f9;
+}
 .admin-table tbody tr:nth-child(even) {
   background: #fafbfc;
 }

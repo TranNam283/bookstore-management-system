@@ -24,6 +24,9 @@ public class OrderDTO {
   private Double total; // tổng thanh toán (sau giảm)
   private Double subtotal; // tổng tiền trước giảm
   private Double discountTotal; // tổng tiền giảm theo sản phẩm (khuyến mãi / giảm giá sách)
+  private String orderPromotionId; // khuyến mãi theo hóa đơn được áp dụng
+  private String orderPromotionName;
+  private Double orderDiscount; // tiền giảm theo khuyến mãi hóa đơn
   private String voucherCode; // mã giảm giá khách nhập (gửi lên khi đặt hàng)
   private Double voucherDiscount; // tiền giảm bằng voucher
   private Integer totalQuantity; // tổng số cuốn

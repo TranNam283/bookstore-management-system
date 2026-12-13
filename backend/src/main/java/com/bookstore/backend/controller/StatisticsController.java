@@ -95,7 +95,8 @@ public class StatisticsController {
   }
 
   // bảng thống kê theo mẫu (bảng chéo hàng x cột, cột TC, dòng TC):
-  //  finance  : tổng thu / tổng chi / lợi nhuận x quý (tháng) của 1 năm
+  //  finance  : tổng thu / tổng chi / lợi nhuận x tháng / quý của 1 năm, x các năm,
+  //             hoặc từ ngày fromDate đến ngày toDate (by=range)
   //  staff    : nhân viên x năm
   //  product  : sản phẩm x quý (top quý), measure = amount | quantity
   //  customer : khách hàng x quý (by=quarter) hoặc x năm (by=year)
@@ -106,10 +107,15 @@ public class StatisticsController {
       @RequestParam(required = false) String by,
       @RequestParam(required = false) Integer fromYear,
       @RequestParam(required = false) Integer toYear,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate fromDate,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+          LocalDate toDate,
       @RequestParam(required = false) String measure,
       @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top) {
     return ResponseEntity.ok(
-        statisticsService.getTable(type, year, by, fromYear, toYear, measure, rank, top));
+        statisticsService.getTable(
+            type, year, by, fromYear, toYear, fromDate, toDate, measure, rank, top));
   }
 }

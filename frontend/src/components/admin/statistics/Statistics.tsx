@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useState } from "react";
+import toast from "react-hot-toast";
 import { useSearchParams } from "react-router-dom";
 import {
   Bar,
@@ -13,65 +14,41 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import useStatistics, {
-  type GroupBy,
-  type PeriodRow,
-  type StaffRow,
-} from "../../../hooks/admin/useStatistics";
+import { useStatisticsTable } from "../../../hooks/admin/useStatistics";
+import { downloadReport } from "../../../utils/download";
 import Loading from "../../Loading";
-import { BestsellerTab, SeasonalTab } from "./BestsellerTabs";
-import { BoardTablesTab, QuarterlyTopBooksTab } from "./BoardTables";
+import { QuarterlyTopBooksTab } from "./BoardTables";
+import { CustomerTableTab, ProductTableTab, StaffTableTab } from "./PivotTabs";
 import { formatMoney, formatNumber, formatShortMoney, toISODate } from "../../../utils/format";
 
 // Bảng màu phân loại (thứ tự cố định, đã kiểm định cho người mù màu)
 const SERIES = { revenue: "#2a78d6", cost: "#eb6834", profit: "#1baf7a" };
-const BEST = "#184f95"; // cùng tông xanh, đậm hơn: kỳ cao nhất
 const GRID = "#e5e7eb";
 const AXIS = "#52514e";
 
+// Vào trang thống kê sẽ mở ngay tab đầu tiên (Top 5 sách bán chạy)
 const TABS = [
-  { key: "board", label: "Thống kê tổng hợp" },
-  { key: "revenue", label: "Tổng tiền hóa đơn theo thời gian" },
-  { key: "profit", label: "Thu – Chi – Lợi nhuận" },
-  { key: "staff", label: "Theo nhân viên" },
-  { key: "bestseller", label: "Hàng bán chạy theo kỳ" },
   { key: "quarterlyTop", label: "Top 5 sách bán chạy" },
-  { key: "seasonal", label: "Mùa vụ & gợi ý nhập hàng" },
+  { key: "revenue", label: "Tổng tiền hóa đơn theo thời gian" },
+  { key: "staff", label: "Tổng tiền hóa đơn theo nhân viên" },
+  { key: "customer", label: "Tổng tiền hóa đơn theo khách hàng" },
+  { key: "product", label: "Tổng tiền hóa đơn theo sản phẩm" },
 ] as const;
 
-const GROUPS: { value: GroupBy; label: string }[] = [
-  { value: "day", label: "Ngày" },
-  { value: "week", label: "Tuần" },
-  { value: "month", label: "Tháng" },
-  { value: "quarter", label: "Quý" },
-  { value: "year", label: "Năm" },
-];
+const selectClass = "border border-gray-300 bg-white px-1.5 py-[2px] text-[12.5px]";
 
 const moneyTooltip = (value: unknown) => formatMoney(Number(value));
 
 function Statistics() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = (searchParams.get("tab") as (typeof TABS)[number]["key"]) || "board";
-  const from = searchParams.get("from") || "2025-01-01";
-  const to = searchParams.get("to") || toISODate(new Date());
-  const groupBy = (searchParams.get("groupBy") as GroupBy) || "quarter";
-
+  // "profit" là tên cũ của tab tổng tiền hóa đơn (thu – chi – lợi nhuận)
+  const tabParam = searchParams.get("tab") === "profit" ? "revenue" : searchParams.get("tab");
+  const tab = TABS.find((t) => t.key === tabParam)?.key ?? TABS[0].key;
   const setParam = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set(key, value);
     setSearchParams(params, { replace: true });
   };
-
-  const setPreset = (f: string, t: string, g: GroupBy) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("from", f);
-    params.set("to", t);
-    params.set("groupBy", g);
-    setSearchParams(params, { replace: true });
-  };
-
-  const year = new Date().getFullYear();
-  const inputClass = "border border-gray-300 bg-white px-1.5 py-[3px] text-[13px]";
 
   return (
     <div className="bg-[#f1f4f9] p-2 space-y-2 text-[13px]">
@@ -91,340 +68,255 @@ function Statistics() {
         ))}
       </div>
 
-      {/* Bộ lọc: một hàng phía trên biểu đồ (tab mùa vụ có bộ chọn riêng) */}
-      {tab !== "seasonal" && tab !== "board" && tab !== "quarterlyTop" && (
-      <div className="bg-white border border-gray-300 px-2 py-1.5 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-1">
-          Từ ngày
-          <input type="date" value={from} max={to} onChange={(e) => setParam("from", e.target.value)} className={inputClass} />
-        </label>
-        <label className="flex items-center gap-1">
-          đến ngày
-          <input type="date" value={to} min={from} onChange={(e) => setParam("to", e.target.value)} className={inputClass} />
-        </label>
-        {tab !== "staff" && (
-          <label className="flex items-center gap-1">
-            Nhóm theo
-            <select value={groupBy} onChange={(e) => setParam("groupBy", e.target.value)} className={inputClass}>
-              {GROUPS.map((g) => (
-                <option key={g.value} value={g.value}>
-                  {g.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <span className="text-gray-400">|</span>
-        <button type="button" className="hover:underline text-blue-700" onClick={() => setPreset(`${year}-01-01`, toISODate(new Date()), "month")}>
-          Năm nay theo tháng
-        </button>
-        <button type="button" className="hover:underline text-blue-700" onClick={() => setPreset(`${year - 1}-01-01`, toISODate(new Date()), "quarter")}>
-          2 năm theo quý
-        </button>
-        <button
-          type="button"
-          className="hover:underline text-blue-700"
-          onClick={() => {
-            const d = new Date();
-            const start = new Date(d.getFullYear(), d.getMonth(), 1);
-            setPreset(toISODate(start), toISODate(d), "day");
-          }}
-        >
-          Tháng này theo ngày
-        </button>
-      </div>
-      )}
-
-      {tab === "board" && <BoardTablesTab />}
-      {tab === "revenue" && <RevenueTab from={from} to={to} groupBy={groupBy} />}
-      {tab === "profit" && <ProfitTab from={from} to={to} groupBy={groupBy} />}
-      {tab === "staff" && <StaffTab from={from} to={to} />}
-      {tab === "bestseller" && <BestsellerTab from={from} to={to} groupBy={groupBy} />}
       {tab === "quarterlyTop" && <QuarterlyTopBooksTab />}
-      {tab === "seasonal" && <SeasonalTab />}
+      {tab === "revenue" && <InvoiceTotalTab />}
+      {tab === "staff" && <StaffTableTab />}
+      {tab === "customer" && <CustomerTableTab />}
+      {tab === "product" && <ProductTableTab />}
     </div>
   );
 }
 
-type RangeProps = { from: string; to: string; groupBy: GroupBy };
-
-function SummaryStrip({ items }: { items: { label: string; value: string; strong?: boolean }[] }) {
+function Panel({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      {items.map((item) => (
-        <div key={item.label} className="bg-white border border-gray-300 px-3 py-1.5 min-w-[150px]">
-          <div className="text-[11px] text-gray-500">{item.label}</div>
-          <div className={`text-[15px] tabular-nums ${item.strong ? "font-bold text-gray-900" : "font-semibold"}`}>
-            {item.value}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-white border border-gray-300">
-      <div className="px-2 py-1.5 border-b border-gray-200 bg-[#f7f8fa] font-semibold">{title}</div>
+    <div className="bg-white border border-gray-300 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 border-b border-gray-200 bg-[#f7f8fa]">
+        <span className="font-semibold">{title}</span>
+        {right}
+      </div>
       <div className="p-2">{children}</div>
     </div>
   );
 }
 
-function RevenueTab({ from, to, groupBy }: RangeProps) {
-  const { data, isLoading, error } = useStatistics<PeriodRow>("revenue", { from, to, groupBy });
-  const rows = data?.rows ?? [];
-  const best = data?.best;
-  const s = data?.summary ?? {};
+const formatDay = (iso: string) => iso.split("-").reverse().join("/");
 
-  if (error) return <p className="text-red-600">{error?.response?.data?.message ?? "Không tải được thống kê"}</p>;
-  if (isLoading && !data) return <Loading height={60} size={40} color="black" thickness={2} />;
+type FinanceBy = "range" | "month" | "quarter" | "year";
+const FINANCE_BY: { value: FinanceBy; label: string }[] = [
+  { value: "range", label: "Theo khoảng thời gian" },
+  { value: "month", label: "Tháng" },
+  { value: "quarter", label: "Quý" },
+  { value: "year", label: "Năm" },
+];
+/** Năm đầu tiên có thể chọn trong bảng tổng tiền hóa đơn. */
+const FIRST_YEAR = 2024;
+/** Bảng có tối đa ngần này cột thời gian thì đặt cạnh biểu đồ; nhiều hơn thì biểu đồ xuống dưới. */
+const SIDE_BY_SIDE_MAX_COLUMNS = 6;
 
-  return (
-    <div className="space-y-2">
-      <SummaryStrip
-        items={[
-          { label: "Tổng tiền hóa đơn (giao thành công)", value: formatMoney(s.revenue), strong: true },
-          { label: "Số hóa đơn", value: formatNumber(s.orderCount) },
-          { label: "Số cuốn bán ra", value: formatNumber(s.totalQuantity) },
-          { label: "Tiền trước giảm", value: formatMoney(s.subtotal) },
-          { label: "Tổng giảm giá", value: formatMoney(s.discountTotal) },
-          { label: "Giá trị TB / hóa đơn", value: formatMoney(s.averageOrderValue) },
-          { label: "Kỳ bán tốt nhất", value: best ? `${best.label} – ${formatMoney(best.revenue)}` : "-" },
-        ]}
-      />
-      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-        <Panel title={`Tổng tiền hóa đơn theo ${GROUPS.find((g) => g.value === groupBy)?.label.toLowerCase()}`}>
-          <div className="overflow-auto max-h-[460px]">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Kỳ</th>
-                  <th className="num">Số hóa đơn</th>
-                  <th className="num">Số cuốn</th>
-                  <th className="num">Trước giảm</th>
-                  <th className="num">Giảm giá</th>
-                  <th className="num">Tổng tiền</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.period} className={best?.period === r.period ? "is-selected" : ""}>
-                    <td>
-                      {r.label}
-                      {best?.period === r.period && <span className="ml-1 text-[11px] font-semibold text-blue-800">cao nhất</span>}
-                    </td>
-                    <td className="num">{formatNumber(r.orderCount)}</td>
-                    <td className="num">{formatNumber(r.totalQuantity)}</td>
-                    <td className="num">{formatNumber(r.subtotal)}</td>
-                    <td className="num">{formatNumber(r.discountTotal)}</td>
-                    <td className="num font-semibold">{formatNumber(r.revenue)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>Tổng</td>
-                  <td className="num">{formatNumber(s.orderCount)}</td>
-                  <td className="num">{formatNumber(s.totalQuantity)}</td>
-                  <td className="num">{formatNumber(s.subtotal)}</td>
-                  <td className="num">{formatNumber(s.discountTotal)}</td>
-                  <td className="num">{formatNumber(s.revenue)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </Panel>
-        <Panel title="Biểu đồ tổng tiền hóa đơn (cột đậm = kỳ cao nhất)">
-          <div className="h-[420px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={rows} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
-                <CartesianGrid stroke={GRID} vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS }} interval="preserveStartEnd" />
-                <YAxis tickFormatter={formatShortMoney} tick={{ fontSize: 11, fill: AXIS }} width={56} />
-                <Tooltip formatter={moneyTooltip} cursor={{ fill: "rgba(42,120,214,0.08)" }} />
-                <Bar dataKey="revenue" name="Tổng tiền" radius={[4, 4, 0, 0]} maxBarSize={44}>
-                  {rows.map((r) => (
-                    <Cell key={r.period} fill={best?.period === r.period ? BEST : SERIES.revenue} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Panel>
-      </div>
-    </div>
+/** "Q1" -> "Quý 1", "T3/2026" -> "Tháng 3/2026"; ngày ("05/03") và năm ("2026") giữ nguyên. */
+const columnLabel = (column: string) => column.replace(/^Q(\d)/, "Quý $1").replace(/^T(\d{1,2})/, "Tháng $1");
+
+/**
+ * Tổng tiền hóa đơn theo mẫu của giảng viên: thời gian nằm ngang (khoảng thời gian từ ngày A đến
+ * ngày B, tháng / quý của một năm, hoặc các năm), cột Tổng cộng; hàng Tổng thu (hóa đơn giao thành
+ * công), Tổng chi (phiếu nhập còn hiệu lực), Lợi nhuận = thu − chi; kèm biểu đồ.
+ */
+function InvoiceTotalTab() {
+  const today = toISODate(new Date());
+  const thisYear = new Date().getFullYear();
+  const years = Array.from({ length: thisYear - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i);
+  const [by, setBy] = useState<FinanceBy>("quarter");
+  const [year, setYear] = useState(thisYear);
+  const [fromYear, setFromYear] = useState(Math.max(FIRST_YEAR, thisYear - 2));
+  const [toYear, setToYear] = useState(thisYear);
+  const [fromDate, setFromDate] = useState(`${thisYear}-01-01`);
+  const [toDate, setToDate] = useState(today);
+
+  const params: Record<string, string> =
+    by === "range"
+      ? { by, fromDate, toDate }
+      : by === "year"
+        ? { by, fromYear: String(fromYear), toYear: String(toYear) }
+        : { by, year: String(year) };
+  const query = new URLSearchParams(params).toString();
+  const { data: table, isLoading, error } = useStatisticsTable("finance", query);
+
+  const exportReport = (kind: "excel" | "pdf", open = false) =>
+    downloadReport(`/api/report/statistics/finance/${kind}?${query}`, { open }).catch(() =>
+      toast.error("Không xuất được báo cáo"),
+    );
+
+  const yearSelect = (value: number, onChange: (v: number) => void, min = FIRST_YEAR, max = thisYear) => (
+    <select value={value} onChange={(e) => onChange(Number(e.target.value))} className={selectClass}>
+      {years
+        .filter((y) => y >= min && y <= max)
+        .map((y) => (
+          <option key={y} value={y}>
+            {y}
+          </option>
+        ))}
+    </select>
   );
-}
 
-function ProfitTab({ from, to, groupBy }: RangeProps) {
-  const { data, isLoading, error } = useStatistics<PeriodRow>("profit", { from, to, groupBy });
-  const rows = data?.rows ?? [];
-  const s = data?.summary ?? {};
-  const best = data?.best;
+  const period =
+    by === "range"
+      ? `từ ${formatDay(fromDate)} đến ${formatDay(toDate)}`
+      : by === "year"
+        ? `theo năm (${fromYear} – ${toYear})`
+        : `theo ${by === "month" ? "tháng" : "quý"} – năm ${year}`;
 
-  if (error) return <p className="text-red-600">{error?.response?.data?.message ?? "Không tải được thống kê"}</p>;
-  if (isLoading && !data) return <Loading height={60} size={40} color="black" thickness={2} />;
+  const rowOf = (key: string) => table?.rows.find((r) => r.key === key);
+  const chartRows = (table?.columns ?? []).map((column, i) => ({
+    column,
+    revenue: rowOf("revenue")?.values[i] ?? 0,
+    importCost: rowOf("cost")?.values[i] ?? 0,
+    profit: rowOf("profit")?.values[i] ?? 0,
+  }));
+  // theo khoảng thời gian: chỉ có ba con số tổng -> ba cột tổng thu / tổng chi / lợi nhuận
+  const totalBars = (table?.rows ?? []).map((r) => ({
+    key: r.key,
+    label: r.label,
+    value: r.total,
+    fill: r.key === "cost" ? SERIES.cost : r.key === "profit" ? SERIES.profit : SERIES.revenue,
+  }));
+  const btn ="rounded border border-gray-300 bg-white px-2 py-[2px] text-[12px] font-normal hover:bg-gray-50";
 
   return (
     <div className="space-y-2">
-      <SummaryStrip
-        items={[
-          { label: "Tổng thu", value: formatMoney(s.revenue), strong: true },
-          { label: "Tổng chi", value: formatMoney(s.importCost), strong: true },
-          { label: "Lợi nhuận", value: formatMoney(s.profit), strong: true },
-          { label: "Tỷ suất lợi nhuận", value: `${((s.margin ?? 0) * 100).toFixed(1)}%` },
-          { label: "Số hóa đơn / phiếu nhập", value: `${formatNumber(s.orderCount)} / ${formatNumber(s.receiptCount)}` },
-          { label: "Kỳ lãi cao nhất", value: best ? `${best.label} – ${formatMoney(best.profit)}` : "-" },
-        ]}
-      />
-      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-        <Panel title="Bảng thu – chi – lợi nhuận">
-          <div className="overflow-auto max-h-[460px]">
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Kỳ</th>
-                  <th className="num">Số HĐ</th>
-                  <th className="num">Tổng thu</th>
-                  <th className="num">Số phiếu nhập</th>
-                  <th className="num">Tổng chi</th>
-                  <th className="num">Lợi nhuận</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.period}>
-                    <td>{r.label}</td>
-                    <td className="num">{formatNumber(r.orderCount)}</td>
-                    <td className="num">{formatNumber(r.revenue)}</td>
-                    <td className="num">{formatNumber(r.receiptCount)}</td>
-                    <td className="num">{formatNumber(r.importCost)}</td>
-                    <td className={`num font-semibold ${(r.profit ?? 0) < 0 ? "text-red-600" : ""}`}>
-                      {formatNumber(r.profit)}
-                    </td>
+      <div className="flex flex-wrap items-center gap-2 bg-white border border-gray-300 px-2 py-1.5">
+        <span className="font-semibold">Thống kê</span>
+        <div className="flex">
+          {FINANCE_BY.map((p, i) => (
+            <button
+              key={p.value}
+              type="button"
+              aria-pressed={by === p.value}
+              onClick={() => setBy(p.value)}
+              className={`border border-gray-300 px-2.5 py-[2px] ${i > 0 ? "-ml-px" : ""} ${
+                by === p.value ? "relative z-[1] border-[#C62028] bg-[#C62028] text-white" : "bg-white hover:bg-gray-50"
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+        {by === "range" ? (
+          <>
+            <label className="flex items-center gap-1">
+              Từ ngày
+              <input
+                type="date"
+                value={fromDate}
+                max={toDate}
+                onChange={(e) => e.target.value && setFromDate(e.target.value)}
+                className={selectClass}
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              đến ngày
+              <input
+                type="date"
+                value={toDate}
+                min={fromDate}
+                onChange={(e) => e.target.value && setToDate(e.target.value)}
+                className={selectClass}
+              />
+            </label>
+          </>
+        ) : by === "year" ? (
+          <label className="flex items-center gap-1">
+            Từ năm {yearSelect(fromYear, setFromYear, FIRST_YEAR, toYear)} đến năm{" "}
+            {yearSelect(toYear, setToYear, fromYear, thisYear)}
+          </label>
+        ) : (
+          <label className="flex items-center gap-1">Năm {yearSelect(year, setYear)}</label>
+        )}
+      </div>
+
+      {error ? (
+        <p className="text-red-600">{error?.response?.data?.message ?? "Không tải được thống kê"}</p>
+      ) : isLoading && !table ? (
+        <Loading height={60} size={40} color="black" thickness={2} />
+      ) : table ? (
+        // ít cột: bảng một nửa, biểu đồ một nửa; nhiều cột (12 tháng...): bảng đủ rộng, biểu đồ bên dưới
+        <div className={`grid grid-cols-1 gap-2 ${table.columns.length <= SIDE_BY_SIDE_MAX_COLUMNS ? "lg:grid-cols-2" : ""}`}>
+          <Panel
+            title={`Tổng thu – tổng chi – lợi nhuận ${period}`}
+            right={
+              <span className="flex gap-1">
+                <button type="button" className={btn} onClick={() => exportReport("excel")}>
+                  Xuất Excel
+                </button>
+                <button type="button" className={btn} onClick={() => exportReport("pdf", true)} title="Mở báo cáo PDF để xem và in">
+                  Xem &amp; in PDF
+                </button>
+                <button type="button" className={btn} onClick={() => exportReport("pdf")}>
+                  Tải PDF
+                </button>
+              </span>
+            }
+          >
+            <div className="overflow-auto">
+              <table className="admin-table finance-table">
+                <thead>
+                  <tr>
+                    <th>{table.rowHeader}</th>
+                    {table.columns.map((c) => (
+                      <th key={c} className="num">
+                        {columnLabel(c)}
+                      </th>
+                    ))}
+                    <th className="num">{table.columns.length > 0 ? "Tổng cộng" : "Số tiền"}</th>
                   </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td>Tổng</td>
-                  <td className="num">{formatNumber(s.orderCount)}</td>
-                  <td className="num">{formatNumber(s.revenue)}</td>
-                  <td className="num">{formatNumber(s.receiptCount)}</td>
-                  <td className="num">{formatNumber(s.importCost)}</td>
-                  <td className="num">{formatNumber(s.profit)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </Panel>
-        <Panel title="Biểu đồ thu – chi (cột) và lợi nhuận (đường)">
-          <div className="h-[420px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={rows} margin={{ top: 8, right: 8, left: 4, bottom: 4 }} barGap={2}>
-                <CartesianGrid stroke={GRID} vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS }} interval="preserveStartEnd" />
-                <YAxis tickFormatter={formatShortMoney} tick={{ fontSize: 11, fill: AXIS }} width={56} />
-                <Tooltip formatter={moneyTooltip} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="revenue" name="Tổng thu" fill={SERIES.revenue} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                <Bar dataKey="importCost" name="Tổng chi" fill={SERIES.cost} radius={[4, 4, 0, 0]} maxBarSize={28} />
-                <Line
-                  dataKey="profit"
-                  name="Lợi nhuận"
-                  stroke={SERIES.profit}
-                  strokeWidth={2}
-                  dot={{ r: 4, strokeWidth: 2, stroke: "#fcfcfb" }}
-                  type="linear"
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        </Panel>
-      </div>
-    </div>
-  );
-}
-
-function StaffTab({ from, to }: { from: string; to: string }) {
-  const { data, isLoading, error } = useStatistics<StaffRow>("by-staff", { from, to });
-  const rows = useMemo(() => data?.rows ?? [], [data]);
-  const s = data?.summary ?? {};
-  const chartRows = rows.filter((r) => r.staffId);
-
-  if (error) return <p className="text-red-600">{error?.response?.data?.message ?? "Không tải được thống kê"}</p>;
-  if (isLoading && !data) return <Loading height={60} size={40} color="black" thickness={2} />;
-
-  return (
-    <div className="space-y-2">
-      <SummaryStrip
-        items={[
-          { label: "Tổng tiền hóa đơn giao thành công", value: formatMoney(s.revenue), strong: true },
-          { label: "Số nhân viên có xác nhận đơn", value: formatNumber(s.staffCount) },
-          { label: "Số đơn đã xác nhận", value: formatNumber(s.confirmedCount) },
-          { label: "Số đơn giao thành công", value: formatNumber(s.deliveredCount) },
-          { label: "Nhân viên dẫn đầu", value: data?.best ? data.best.staffName : "-" },
-        ]}
-      />
-      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
-        <Panel title="Tổng tiền hóa đơn theo nhân viên xác nhận đơn">
-          <div className="overflow-auto">
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th>Hạng</th>
-                <th>Nhân viên</th>
-                <th className="num">Đơn xác nhận</th>
-                <th className="num">Giao thành công</th>
-                <th className="num">Hủy / trả</th>
-                <th className="num">Số cuốn</th>
-                <th className="num">Tổng tiền</th>
-                <th className="num">TB / đơn</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, i) => (
-                <tr key={r.staffId ?? "none"}>
-                  <td>{r.staffId ? i + 1 : ""}</td>
-                  <td className={r.staffId ? "font-medium" : "text-gray-500 italic"}>{r.staffName}</td>
-                  <td className="num">{formatNumber(r.confirmedCount)}</td>
-                  <td className="num">{formatNumber(r.deliveredCount)}</td>
-                  <td className="num">{formatNumber(r.cancelledCount)}</td>
-                  <td className="num">{formatNumber(r.totalQuantity)}</td>
-                  <td className="num font-semibold">{formatNumber(r.revenue)}</td>
-                  <td className="num">{formatNumber(Math.round(r.averageOrderValue))}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colSpan={2}>Tổng</td>
-                <td className="num">{formatNumber(s.confirmedCount)}</td>
-                <td className="num">{formatNumber(s.deliveredCount)}</td>
-                <td colSpan={2}></td>
-                <td className="num">{formatNumber(s.revenue)}</td>
-                <td></td>
-              </tr>
-            </tfoot>
-          </table>
-          </div>
-        </Panel>
-        <Panel title="Biểu đồ tổng tiền hóa đơn theo nhân viên">
-          <div style={{ height: Math.max(220, chartRows.length * 44 + 40) }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartRows} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
-                <CartesianGrid stroke={GRID} horizontal={false} />
-                <XAxis type="number" tickFormatter={formatShortMoney} tick={{ fontSize: 11, fill: AXIS }} />
-                <YAxis type="category" dataKey="staffName" tick={{ fontSize: 12, fill: AXIS }} width={140} />
-                <Tooltip formatter={moneyTooltip} cursor={{ fill: "rgba(42,120,214,0.08)" }} />
-                <Bar dataKey="revenue" name="Tổng tiền" fill={SERIES.revenue} radius={[0, 4, 4, 0]} maxBarSize={26} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </Panel>
-      </div>
+                </thead>
+                <tbody>
+                  {table.rows.map((r) => {
+                    const isProfit = r.key === "profit";
+                    return (
+                      <tr key={r.key} className={isProfit ? "font-semibold" : ""}>
+                        <td>{r.label}</td>
+                        {r.values.map((v, i) => (
+                          <td key={i} className={`num ${v < 0 ? "text-red-600" : ""}`}>
+                            {formatNumber(v)}
+                          </td>
+                        ))}
+                        <td className={`num font-bold ${r.total < 0 ? "text-red-600" : ""}`}>{formatNumber(r.total)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Panel>
+          <Panel title="Biểu đồ thu – chi – lợi nhuận">
+            <div className="h-[300px]">
+              <ResponsiveContainer width="100%" height="100%">
+                {table.columns.length === 0 ? (
+                  <BarChart data={totalBars} margin={{ top: 8, right: 8, left: 4, bottom: 4 }}>
+                    <CartesianGrid stroke={GRID} vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 12, fill: AXIS }} />
+                    <YAxis tickFormatter={formatShortMoney} tick={{ fontSize: 11, fill: AXIS }} width={56} />
+                    <Tooltip formatter={moneyTooltip} cursor={{ fill: "rgba(42,120,214,0.08)" }} />
+                    <Bar dataKey="value" name="Số tiền" radius={[4, 4, 0, 0]} maxBarSize={72}>
+                      {totalBars.map((b) => (
+                        <Cell key={b.key} fill={b.fill} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                ) : (
+                  <ComposedChart data={chartRows} margin={{ top: 8, right: 8, left: 4, bottom: 4 }} barGap={2}>
+                    <CartesianGrid stroke={GRID} vertical={false} />
+                    <XAxis dataKey="column" tick={{ fontSize: 11, fill: AXIS }} interval={0} />
+                    <YAxis tickFormatter={formatShortMoney} tick={{ fontSize: 11, fill: AXIS }} width={56} />
+                    <Tooltip formatter={moneyTooltip} labelFormatter={(label) => columnLabel(String(label))} />
+                    <Legend wrapperStyle={{ fontSize: 12 }} />
+                    <Bar dataKey="revenue" name="Tổng thu" fill={SERIES.revenue} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Bar dataKey="importCost" name="Tổng chi" fill={SERIES.cost} radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Line
+                      dataKey="profit"
+                      name="Lợi nhuận"
+                      stroke={SERIES.profit}
+                      strokeWidth={2}
+                      dot={{ r: 4, strokeWidth: 2, stroke: "#fcfcfb" }}
+                      type="linear"
+                    />
+                  </ComposedChart>
+                )}
+              </ResponsiveContainer>
+            </div>
+          </Panel>
+        </div>
+      ) : null}
     </div>
   );
 }

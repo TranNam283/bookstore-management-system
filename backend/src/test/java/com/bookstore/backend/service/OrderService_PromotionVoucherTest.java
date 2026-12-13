@@ -125,6 +125,31 @@ class OrderService_PromotionVoucherTest {
     }
   }
 
+  // 400 - KM sản phẩm 60 = 340; KM hóa đơn giảm 20 -> 320; voucher tính trên 320, giảm 50 -> 270
+  @Test
+  void createOrder_shouldApplyProductThenOrderPromotionThenVoucher() {
+    when(promotionService.orderDiscountFor(340.0))
+        .thenReturn(new AppliedDiscount(20, "p-hd", "Đơn từ 300 giảm 20"));
+    when(promotionService.getReference("p-hd"))
+        .thenReturn(Promotion.builder().id("p-hd").name("Đơn từ 300 giảm 20").build());
+    when(voucherService.validate("sale50", "u1", 320.0)).thenReturn(new VoucherQuote(voucher, 50));
+
+    try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
+      mocked.when(() -> ValidationUtils.validatePhone(anyString())).thenReturn(true);
+      OrderDTO result = orderService.createOrder(request, "u1");
+
+      assertEquals(60.0, result.getDiscountTotal());
+      assertEquals(20.0, result.getOrderDiscount());
+      assertEquals("Đơn từ 300 giảm 20", result.getOrderPromotionName());
+      assertEquals(50.0, result.getVoucherDiscount());
+      assertEquals(270.0, result.getTotal());
+    }
+
+    Map<String, Object> quote = orderService.quote(request.getItems(), "sale50", "u1");
+    assertEquals(20.0, quote.get("orderDiscount"));
+    assertEquals(270.0, quote.get("total"));
+  }
+
   // Mã không hợp lệ -> không tạo hóa đơn
   @Test
   void createOrder_shouldFailWhenVoucherInvalid() {

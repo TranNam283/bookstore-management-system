@@ -125,12 +125,10 @@ function Voucher() {
   return (
     <div className="bg-[#f1f4f9] min-h-full">
       <PageHeader
-        title={`Voucher – mã giảm giá (${formatNumber(total)})`}
+        title="Voucher"
         breadcrumb={[{ label: "Khuyến mãi" }, { label: "Voucher" }]}
-        subtitle="Khách nhập mã ở trang thanh toán để giảm trên cả hóa đơn. Mỗi mã có đơn tối thiểu, tổng số lượt, số lần mỗi khách được dùng và thời hạn; hóa đơn bị hủy sẽ được hoàn lượt."
         actions={
           <>
-            <InputSearch />
             {isAdmin && (
               <button
                 type="button"
@@ -138,7 +136,7 @@ function Voucher() {
                   setForm(emptyForm());
                   setMode("form");
                 }}
-                className="rounded bg-[#C62028] px-3 py-[6px] text-[13px] font-medium text-white hover:bg-[#a81b22]"
+                className="bg-[#C62028] px-3 py-[6px] text-[13px] font-medium text-white hover:bg-[#a81b22]"
               >
                 + Tạo voucher
               </button>
@@ -155,10 +153,15 @@ function Voucher() {
             { label: "Tổng tiền đã giảm cho khách", value: formatMoney(summary.totalDiscount), strong: true },
           ]}
         />
-        <AdvancedSearchPanel fields={fields} value={groups} onApply={applyGroups} />
+        <AdvancedSearchPanel
+          fields={fields}
+          value={groups}
+          onApply={applyGroups}
+          search={<InputSearch inline placeholder="Tìm theo mã, tên voucher" />}
+        />
 
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_420px] gap-2">
-          <div className="bg-white border border-gray-300 rounded">
+          <div className="bg-white border border-gray-300">
             <div className="overflow-auto max-h-[calc(100vh-300px)]">
               <table className="admin-table">
                 <thead>
@@ -229,7 +232,7 @@ function Voucher() {
             <Pagination totalPages={totalPages} currentPage={page} limit={limit} totalItems={total} />
           </div>
 
-          <aside className="bg-white border border-gray-300 rounded self-start xl:sticky xl:top-[60px]">
+          <aside className="bg-white border border-gray-300 self-start xl:sticky xl:top-[60px]">
             {mode === "form" ? (
               <VoucherForm
                 form={form}
@@ -314,7 +317,7 @@ function VoucherDetailPanel({
     <div className="space-y-3 p-3 text-[13px]">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <div className="inline-block rounded border border-dashed border-[#C62028] px-2 py-[1px] font-mono text-[15px] font-bold tracking-wider text-[#C62028]">
+          <div className="inline-block border border-dashed border-[#C62028] px-2 py-[1px] font-mono text-[15px] font-bold tracking-wider text-[#C62028]">
             {v.code}
           </div>
           <div className="mt-1 font-semibold text-gray-900">{v.name}</div>
@@ -323,7 +326,7 @@ function VoucherDetailPanel({
         <Badge tone={PROMO_STATE[v.state]?.tone}>{PROMO_STATE[v.state]?.label}</Badge>
       </div>
 
-      <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded border border-gray-200 px-2 py-1.5 text-[12.5px]">
+      <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-2 gap-y-0.5 border border-gray-200 px-2 py-1.5 text-[12.5px]">
         <dt className="text-gray-500">Mức giảm</dt>
         <dd className="font-semibold">{describeDiscount(v.discountType, v.discountValue, v.maxDiscount)}</dd>
         <dt className="text-gray-500">Đơn tối thiểu</dt>
@@ -345,8 +348,8 @@ function VoucherDetailPanel({
           </span>
           <span>Còn {formatNumber(v.remaining)} lượt</span>
         </div>
-        <div className="h-2 rounded bg-gray-100" title={`${usedPercent.toFixed(0)}%`}>
-          <div className="h-2 rounded bg-[#257de0]" style={{ width: `${usedPercent}%` }} />
+        <div className="h-2 bg-gray-100" title={`${usedPercent.toFixed(0)}%`}>
+          <div className="h-2 bg-[#257de0]" style={{ width: `${usedPercent}%` }} />
         </div>
         <div className="mt-1 text-[12px] text-gray-600">
           Tổng tiền đã giảm cho khách: <b className="text-gray-900">{formatMoney(v.totalDiscount)}</b>
@@ -355,15 +358,15 @@ function VoucherDetailPanel({
 
       {canEdit && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={onEdit} className="rounded bg-[#C62028] px-3 py-[5px] text-white hover:bg-[#a81b22]">
+          <button type="button" onClick={onEdit} className="bg-[#C62028] px-3 py-[5px] text-white hover:bg-[#a81b22]">
             Sửa
           </button>
           {v.state !== "ENDED" && (
-            <button type="button" onClick={toggleStatus} className="rounded border border-gray-300 px-3 py-[5px] hover:bg-gray-50">
+            <button type="button" onClick={toggleStatus} className="border border-gray-300 px-3 py-[5px] hover:bg-gray-50">
               {v.status === 1 ? "Tạm dừng" : "Bật lại"}
             </button>
           )}
-          <button type="button" onClick={remove} className="ml-auto rounded border border-red-300 px-3 py-[5px] text-red-700 hover:bg-red-50">
+          <button type="button" onClick={remove} className="ml-auto border border-red-300 px-3 py-[5px] text-red-700 hover:bg-red-50">
             Xóa
           </button>
         </div>
@@ -455,7 +458,7 @@ function VoucherForm({
     }
   };
 
-  const input = "w-full border border-gray-300 rounded px-2 py-[5px] text-[13px] outline-none focus:border-blue-500";
+  const input = "w-full border border-gray-300 px-2 py-[5px] text-[13px] outline-none focus:border-blue-500";
   const label = "flex flex-col gap-0.5 text-[12px] text-gray-600";
 
   return (
@@ -525,10 +528,10 @@ function VoucherForm({
         </label>
       </div>
       <div className="flex gap-2 pt-1">
-        <button type="submit" disabled={saving} className="rounded bg-[#C62028] px-4 py-[6px] font-medium text-white hover:bg-[#a81b22] disabled:opacity-60">
+        <button type="submit" disabled={saving} className="bg-[#C62028] px-4 py-[6px] font-medium text-white hover:bg-[#a81b22] disabled:opacity-60">
           {saving ? "Đang lưu..." : form.id ? "Lưu thay đổi" : "Tạo voucher"}
         </button>
-        <button type="button" onClick={onCancel} className="rounded border border-gray-300 px-3 py-[6px]">
+        <button type="button" onClick={onCancel} className="border border-gray-300 px-3 py-[6px]">
           Hủy
         </button>
       </div>
