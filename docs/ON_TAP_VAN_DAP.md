@@ -35,7 +35,7 @@
 | ① | Dòng code chạy câu truy vấn | Mở `BE/service/OrderService.java:211` (`findAll` trong `loadOrdersFromDatabase`) + console backend hiện câu `select` | "Đây là chỗ duy nhất đọc danh sách hóa đơn từ DB; sau đó mọi tìm kiếm / thống kê dùng lại list trên RAM." |
 | ② | Tái sử dụng biến bộ nhớ (5' → 10') | Header admin: **"Phiên dữ liệu RAM 10': còn x phút"**. Tìm kiếm nhiều lần → console không có `select`. Bấm **Làm mới dữ liệu** → có lại 1 lượt `select` | "Danh sách giữ trên RAM 10 phút; thêm / sửa dữ liệu thì xóa cache để đọc lại." |
 | ③ | Main – Sub form | **Bán hàng → Hóa đơn**: bảng DSHD bên trái, CTHD bên phải; phím ↑/↓ đổi hóa đơn | "DSHD là bảng `orders`, CTHD là `orderdetail` (quan hệ 1 – n)." |
-| ④ | Tìm kiếm nâng cao `>, <, >=, <=, <>`, AND, OR, NOT | Hóa đơn → **Tìm kiếm nâng cao** → mẫu "(1tr–2tr) AND (HCM OR HN)"; thêm nhóm và tick **NOT** | "Nhóm nối nhau bằng AND, trong nhóm chọn AND / OR, NOT phủ định cả nhóm." |
+| ④ | Tìm kiếm nâng cao `>, <, >=, <=, <>`, AND, OR, NOT | Hóa đơn → **Tìm kiếm nâng cao** → Thành phố chọn *Hồ Chí Minh* + *Hà Nội*, Tổng tiền *1.000.000 – 2.000.000* → **Tìm kiếm** | "Giao diện là form; code đổi thành điều kiện: chọn nhiều giá trị = OR, khoảng Từ – Đến = `>=` AND `<=`, ô chữ = contains, các ô nối nhau bằng AND. Backend còn hỗ trợ `>`, `<`, `<>` và NOT (`AdvancedFilter`)." |
 | ⑤a | Tổng tiền HĐ từ ngày a đến ngày b | **Báo cáo thống kê → Bảng thống kê theo mẫu**, dòng a) | |
 | ⑤b | Theo tháng / quý / năm (Thu – Chi – Lợi nhuận) | Bảng b), đổi Theo quý / Theo tháng | "Tổng chi lấy từ phiếu nhập hàng." |
 | ⑤c | Theo NV và năm | Bảng c) (★ = NV dẫn đầu năm) | |
