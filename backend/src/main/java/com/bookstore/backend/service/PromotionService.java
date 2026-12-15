@@ -24,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -458,11 +457,5 @@ public class PromotionService {
     }
     promotionRepository.deleteById(id);
     invalidate();
-  }
-
-  /** Gom các chương trình theo id (tiện tra cứu). */
-  public Map<String, PromotionDTO> byId() {
-    return getAll().stream()
-        .collect(Collectors.toMap(PromotionDTO::getId, Function.identity(), (a, b) -> a));
   }
 }

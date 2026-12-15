@@ -71,10 +71,6 @@ public class AdvancedFilter<T> {
     return this;
   }
 
-  public boolean hasField(String key) {
-    return fields.containsKey(key);
-  }
-
   // ------------------------------------------------------------------ lọc
 
   public Predicate<T> toPredicate(String keyword, List<SearchGroup> groups) {

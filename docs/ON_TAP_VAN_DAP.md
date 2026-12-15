@@ -32,7 +32,7 @@
 
 | # | Yêu cầu trên bảng | Thao tác trên giao diện | Câu nói ngắn |
 |---|---|---|---|
-| ① | Dòng code chạy câu truy vấn | Mở `BE/service/OrderService.java:211` (`findAll` trong `loadOrdersFromDatabase`) + console backend hiện câu `select` | "Đây là chỗ duy nhất đọc danh sách hóa đơn từ DB; sau đó mọi tìm kiếm / thống kê dùng lại list trên RAM." |
+| ① | Dòng code chạy câu truy vấn | Mở `BE/service/OrderService.java:218` (`findAll` trong `loadOrdersFromDatabase`) + console backend hiện câu `select` | "Đây là chỗ duy nhất đọc danh sách hóa đơn từ DB; sau đó mọi tìm kiếm / thống kê dùng lại list trên RAM." |
 | ② | Tái sử dụng biến bộ nhớ (5' → 10') | Header admin: **"Phiên dữ liệu RAM 10': còn x phút"**. Tìm kiếm nhiều lần → console không có `select`. Bấm **Làm mới dữ liệu** → có lại 1 lượt `select` | "Danh sách giữ trên RAM 10 phút; thêm / sửa dữ liệu thì xóa cache để đọc lại." |
 | ③ | Main – Sub form | **Bán hàng → Hóa đơn**: bảng DSHD bên trái, CTHD bên phải; phím ↑/↓ đổi hóa đơn | "DSHD là bảng `orders`, CTHD là `orderdetail` (quan hệ 1 – n)." |
 | ④ | Tìm kiếm nâng cao `>, <, >=, <=, <>`, AND, OR, NOT | Hóa đơn → **Tìm kiếm nâng cao** → Thành phố chọn *Hồ Chí Minh* + *Hà Nội*, Tổng tiền *1.000.000 – 2.000.000* → **Tìm kiếm** | "Giao diện là form; code đổi thành điều kiện: chọn nhiều giá trị = OR, khoảng Từ – Đến = `>=` AND `<=`, ô chữ = contains, các ô nối nhau bằng AND. Backend còn hỗ trợ `>`, `<`, `<>` và NOT (`AdvancedFilter`)." |
@@ -68,12 +68,12 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 
 - **Model**: `entities/` (Order, OrderDetail, Promotion, Voucher...) và `repository/`. DTO (`dto/`) là dữ liệu trả cho View.
 - **View**: React, thư mục `FE/components/admin/...`, `FE/components/client/...`.
-- **Controller**: `@RestController`, ví dụ `BE/controller/StatisticsController.java:103` (bảng thống kê theo mẫu).
-- Ví dụ đường đi khi đặt hàng: `OrderController.createOrder` (`BE/controller/OrderController.java:96`) → `OrderService.createOrder` (`BE/service/OrderService.java:480`) → `orderRepository.save` → bảng `orders` + `orderdetail`.
+- **Controller**: `@RestController`, ví dụ `BE/controller/StatisticsController.java:48` (bảng thống kê theo mẫu).
+- Ví dụ đường đi khi đặt hàng: `OrderController.createOrder` (`BE/controller/OrderController.java:96`) → `OrderService.createOrder` (`BE/service/OrderService.java:519`) → `orderRepository.save` → bảng `orders` + `orderdetail`.
 
 ### ① Dòng code chạy câu truy vấn
 
-- Spring Data JPA tự sinh SQL từ tên hàm, ví dụ `orderRepository.findAll(Sort.by("createdAt").descending())` ở `BE/service/OrderService.java:211` sinh ra `select ... from orders order by created_at desc`.
+- Spring Data JPA tự sinh SQL từ tên hàm, ví dụ `orderRepository.findAll(Sort.by("createdAt").descending())` ở `BE/service/OrderService.java:218` sinh ra `select ... from orders order by created_at desc`.
 - Câu viết tay (JPQL): `BE/repository/VoucherRepository.java:28`, `update Voucher v set v.usedCount = v.usedCount + 1 where v.id = :id and v.usedCount < v.usageLimit`.
 - Xem SQL thật: `spring.jpa.show-sql=true` trong `application-dev.properties`, console backend in `Hibernate: select ...`.
 
@@ -103,9 +103,9 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 
 ### ④ Tìm kiếm nâng cao (>, <, >=, <=, <>, AND, OR, NOT)
 
-- `BE/utils/AdvancedFilter.java:80` `toPredicate`: keyword AND nhóm 1 AND nhóm 2...
-- `BE/utils/AdvancedFilter.java:102` `groupPredicate`: trong nhóm, `OR` → `anyMatch`, `AND` → `allMatch`. Dòng 121: `group.isNot() ? combined.negate() : combined` là **NOT**.
-- `BE/utils/AdvancedFilter.java:327` `normalizeOperator`: `<>` đổi thành `!=`, `≥` thành `>=`...
+- `BE/utils/AdvancedFilter.java:76` `toPredicate`: keyword AND nhóm 1 AND nhóm 2...
+- `BE/utils/AdvancedFilter.java:98` `groupPredicate`: trong nhóm, `OR` → `anyMatch`, `AND` → `allMatch`. Dòng 117: `group.isNot() ? combined.negate() : combined` là **NOT**.
+- `BE/utils/AdvancedFilter.java:323` `normalizeOperator`: `<>` đổi thành `!=`, `≥` thành `>=`...
 - So sánh chữ không phân biệt hoa thường / dấu (`normalize`: "Hà Nội" = "ha noi").
 - Lọc trên **list RAM** (`stream().filter(...)`), không query DB.
 - SQL tương đương để đối chiếu:
@@ -116,18 +116,18 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 
 ### ⑤ Thống kê (bảng đúng mẫu trên bảng)
 
-- Hàm dùng chung `pivotRows` ở `BE/service/StatisticsService.java:762` (code ở mục 5.1).
+- Hàm dùng chung `pivotRows` ở `BE/service/StatisticsService.java:420` (code ở mục 5.1).
 - Các bảng:
 
 | Mẫu | Hàm | Hàng | Cột | Giá trị |
 |---|---|---|---|---|
-| a) từ ngày a đến ngày b | `getRevenue` (`:124`) | | | tổng `total` |
-| b) Thu – Chi – Lợi nhuận | `getFinanceTable` (`:887`) | Thu / Chi / LN | Q1..Q4 (hoặc T1..T12) | `orders.total`, `import_receipt.total_amount` |
-| c) NV × năm | `getStaffTable` (`:957`) | nhân viên xác nhận | năm | `orders.total` |
-| d) SP × quý (top quý) | `getProductTable` (`:987`) | sách | Q1..Q4 | `orderdetail.line_total` |
-| KH × quý / năm | `getCustomerTable` (`:1034`) | khách | quý / năm | `orders.total` |
+| a) từ ngày a đến ngày b | `getFinanceTable(fromDate, toDate)` (`:572`) | Thu / Chi / LN | (chỉ cột tổng) | `orders.total`, `import_receipt.total_amount` |
+| b) Thu – Chi – Lợi nhuận | `getFinanceTable` (`:546`) | Thu / Chi / LN | Q1..Q4 (hoặc T1..T12) | `orders.total`, `import_receipt.total_amount` |
+| c) NV × năm | `getStaffTable` (`:688`) | nhân viên xác nhận | năm | `orders.total` |
+| d) SP × quý (top quý) | `getProductTable` (`:723`) | sách | Q1..Q4 | `orderdetail.line_total` |
+| KH × quý / năm | `getCustomerTable` (`:803`) | khách | quý / năm | `orders.total` |
 
-- API: `GET /api/statistics/table/{finance|staff|product|customer}` (`BE/controller/StatisticsController.java:103`).
+- API: `GET /api/statistics/table/{finance|staff|product|customer}` (`BE/controller/StatisticsController.java:48`).
 - Doanh thu chỉ tính hóa đơn **giao thành công (status = 3)**. Tổng chi chỉ tính phiếu nhập **còn hiệu lực (status = 1)**.
 - Đối chiếu bằng SQL: `db/demo_queries.sql` mục 13 (ra đúng từng số như giao diện).
 
@@ -141,24 +141,24 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 ### ⑦ Lập báo cáo → in ấn, xuất PDF
 
 - `BE/service/PdfReportService.java:153` `pivotReport`: tiêu đề, kỳ báo cáo, bảng + TC, người lập (lấy từ token đăng nhập), chỗ ký.
-- `:229` `invoice` (hóa đơn có dòng khuyến mãi + voucher), và `importReceipt` (phiếu nhập).
+- `:235` `invoice` (hóa đơn có dòng khuyến mãi + voucher), và `importReceipt` (phiếu nhập).
 - Font `BE/../resources/fonts/NotoSans-*.ttf` nhúng vào PDF (`BaseFont.IDENTITY_H`) nên hiện đúng dấu tiếng Việt.
 - FE mở PDF ở tab mới (`FE/utils/download.ts`). In bằng nút in của trình duyệt.
 
 ### Khuyến mãi (chương trình giảm giá sách)
 
 - Bảng `promotion` + `promotion_category` + `promotion_book`, migration `db/migrations/V6__khuyen_mai_voucher.sql`.
-- `BE/service/PromotionService.java:180` `discountFor`: lấy **mức giảm có lợi nhất** giữa giảm riêng của sách và các chương trình **đang chạy** áp cho sách đó (theo ALL / thể loại / sách).
-- `:166` `unitDiscount`: % thì `round(giá × % / 100)` có mức trần, cố định thì số tiền; không vượt giá sách.
-- `:115` `stateOf`: Đã kết thúc / Tạm dừng / Sắp diễn ra / Đang chạy, tính theo thời điểm hiện tại.
-- Áp vào: giá trang khách (`BE/service/BookService.java:155` `toStorefront`), giỏ hàng (`CartService`), tạo hóa đơn (`OrderService.createOrder` lưu `promotion_id` vào từng dòng).
+- `BE/service/PromotionService.java:190` `discountFor`: lấy **mức giảm có lợi nhất** giữa giảm riêng của sách và các chương trình **đang chạy** áp cho sách đó (theo ALL / thể loại / sách).
+- `:176` `unitDiscount`: % thì `round(giá × % / 100)` có mức trần, cố định thì số tiền; không vượt giá sách.
+- `:119` `stateOf`: Đã kết thúc / Tạm dừng / Sắp diễn ra / Đang chạy, tính theo thời điểm hiện tại.
+- Áp vào: giá trang khách (`BE/service/BookService.java:150` `toStorefront`), giỏ hàng (`CartService`), tạo hóa đơn (`OrderService.createOrder` lưu `promotion_id` vào từng dòng).
 - Không xóa được chương trình đã áp vào hóa đơn, chỉ tạm dừng.
 
 ### Voucher (mã giảm giá cho cả hóa đơn)
 
 - `BE/service/VoucherService.java:235` `validate`: kiểm tra lần lượt tồn tại → tạm dừng → chưa tới ngày → hết hạn → hết lượt → chưa đủ đơn tối thiểu → khách đã dùng đủ số lần. Mỗi lỗi có thông báo riêng.
 - Tính giảm: % (có mức trần) hoặc số tiền, không vượt giá trị đơn **sau khuyến mãi sản phẩm**.
-- `:275` `recordUsage`: tăng lượt bằng câu UPDATE có điều kiện (`VoucherRepository.java:28`). Trả về 0 nghĩa là vừa hết lượt → ném lỗi → **rollback cả hóa đơn** (`createOrder` có `@Transactional`).
+- `:275` `recordUsage`: tăng lượt bằng câu UPDATE có điều kiện (`VoucherRepository.java:28` `increaseUsage`). Trả về 0 nghĩa là vừa hết lượt → ném lỗi → **rollback cả hóa đơn** (`createOrder` có `@Transactional`).
 - `:292` `release`: hủy đơn / đơn MoMo hết hạn thì hoàn 1 lượt và xóa dòng `voucher_usage`. Trả hàng thì không hoàn.
 - Trang thanh toán gọi `POST /api/voucher/apply`, server tự tính lại giá, không tin số tiền phía client gửi.
 
@@ -202,7 +202,7 @@ Danh sách hóa đơn trên RAM đã kèm sẵn chi tiết từng dòng, nên ch
 
 ## 5. Gói 7: code lại thống kê trước mặt cô
 
-### 5.1 Hàm bảng chéo đang dùng (`BE/service/StatisticsService.java:762`)
+### 5.1 Hàm bảng chéo đang dùng (`BE/service/StatisticsService.java:420`)
 
 ```java
 static <T> List<PivotRow> pivotRows(
@@ -327,12 +327,12 @@ Cách trả lời một dòng: **(1) dòng này làm gì → (2) dữ liệu và
 - `return group.isNot() ? combined.negate() : combined;` → "Nếu nhóm được đánh NOT thì đảo kết quả của cả nhóm."
 - `if (voucherRepository.increaseUsage(voucher.getId()) == 0)` → "Câu UPDATE có điều kiện trả về số dòng bị sửa; 0 nghĩa là mã đã hết lượt → báo lỗi, rollback."
 - `double discount = "PERCENT".equals(type) ? Math.round(amount * v / 100) : v;` → "Giảm theo % thì lấy % giá trị đơn (làm tròn đồng), giảm cố định thì lấy số tiền."
-- `this.total = Math.max(0, sub - disc - voucher);` (`BE/entities/Order.java:136`) → "Tổng thanh toán = tiền hàng − giảm sản phẩm − giảm voucher, không âm."
-- `this.lineTotal = this.subtotal - this.discountAmount;` (`BE/entities/OrderDetail.java:73`) → "Thành tiền từng dòng, lưu vào DB theo yêu cầu."
+- `this.total = Math.max(0, sub - disc - orderDisc - voucher);` (`BE/entities/Order.java:161`) → "Tổng thanh toán = tiền hàng − giảm sản phẩm − giảm theo hóa đơn − giảm voucher, không âm."
+- `this.lineTotal = this.subtotal - this.discountAmount;` (`BE/entities/OrderDetail.java:79`) → "Thành tiền từng dòng, lưu vào DB theo yêu cầu."
 - `@Transactional` → "Mọi lệnh ghi trong hàm là một giao dịch: lỗi ở đâu thì quay lại hết."
 - `cacheRegistry.invalidate(CacheNames.PROMOTIONS)` → "Có thay đổi thì xóa cache để lần sau đọc DB mới."
 
-Các file nên đọc kỹ từng dòng: `ListCache.java` (60 dòng), `AdvancedFilter.java` (phần lọc), `StatisticsService.java` (phần bảng chéo, từ dòng 740), `VoucherService.java` (validate / recordUsage / release), `PromotionService.java` (discountFor), `Order.recalculateTotals`.
+Các file nên đọc kỹ từng dòng: `ListCache.java` (60 dòng), `AdvancedFilter.java` (phần lọc), `StatisticsService.java` (phần bảng chéo, từ dòng 400), `VoucherService.java` (validate / recordUsage / release), `PromotionService.java` (discountFor), `Order.recalculateTotals`.
 
 ---
 

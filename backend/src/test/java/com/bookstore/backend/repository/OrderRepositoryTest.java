@@ -117,18 +117,6 @@ class OrderRepositoryTest {
   }
 
   @Test
-  void findByOrderCodeContainingIgnoreCase_shouldReturnMatchingOrders() {
-    createOrder("ABC001", 1, LocalDateTime.now());
-    createOrder("XYZ001", 1, LocalDateTime.now());
-
-    var result =
-        orderRepository.findByOrderCodeContainingIgnoreCase(
-            "abc", org.springframework.data.domain.PageRequest.of(0, 10));
-
-    assertThat(result.getTotalElements()).isEqualTo(1);
-  }
-
-  @Test
   void findByUserIdAndOrderCode_shouldReturnOrder() {
     createOrder("OD999", 1, LocalDateTime.now());
 
@@ -146,80 +134,6 @@ class OrderRepositoryTest {
         orderRepository.findByStatus(3, org.springframework.data.domain.PageRequest.of(0, 10));
 
     assertThat(result.getTotalElements()).isEqualTo(1);
-  }
-
-  @Test
-  void findByCreatedAtBetween_shouldReturnCorrectOrders() {
-    LocalDateTime now = LocalDateTime.now();
-
-    createOrder("A", 1, now.minusDays(5));
-    createOrder("B", 1, now.minusDays(2));
-    createOrder("C", 1, now.plusDays(1));
-
-    var result =
-        orderRepository.findByCreatedAtBetween(
-            now.minusDays(3),
-            now.plusDays(2),
-            org.springframework.data.domain.PageRequest.of(0, 10));
-
-    assertThat(result.getTotalElements()).isEqualTo(2);
-  }
-
-  @Test
-  void sumTotalByStatus_shouldReturnCorrectSum() {
-    createOrder("A", 3, LocalDateTime.now());
-    createOrder("B", 3, LocalDateTime.now());
-    createOrder("C", 1, LocalDateTime.now());
-
-    Double total = orderRepository.sumTotalByStatus(3);
-
-    assertThat(total).isEqualTo(400.0);
-  }
-
-  @Test
-  void sumTotalByStatusAndCreatedAtBetween_shouldReturnCorrectSum() {
-    LocalDateTime now = LocalDateTime.now();
-
-    createOrder("A", 3, now.minusDays(3));
-    createOrder("B", 3, now.plusDays(1));
-    createOrder("C", 3, now.minusDays(10));
-
-    Double total =
-        orderRepository.sumTotalByStatusAndCreatedAtBetween(3, now.minusDays(5), now.plusDays(3));
-
-    assertThat(total).isEqualTo(400.0);
-  }
-
-  @Test
-  void sumQuantityByStatus_shouldReturnCorrectQuantity() {
-    Order o1 = createOrder("A", 3, LocalDateTime.now());
-    Order o2 = createOrder("B", 1, LocalDateTime.now());
-
-    addOrderDetail(o1, 5);
-    addOrderDetail(o2, 9);
-
-    Long qty = orderRepository.sumQuantityByStatus(3);
-
-    assertThat(qty).isEqualTo(5);
-  }
-
-  @Test
-  void sumQuantityByStatusAndCreatedAtBetween_shouldReturnCorrectQuantity() {
-    LocalDateTime now = LocalDateTime.now();
-
-    Order o1 = createOrder("A", 3, now.minusDays(2));
-    Order o2 = createOrder("B", 3, now.plusDays(1));
-    Order o3 = createOrder("C", 3, now.minusDays(10));
-
-    addOrderDetail(o1, 4);
-    addOrderDetail(o2, 6);
-    addOrderDetail(o3, 99);
-
-    Long qty =
-        orderRepository.sumQuantityByStatusAndCreatedAtBetween(
-            3, now.minusDays(5), now.plusDays(5));
-
-    assertThat(qty).isEqualTo(10);
   }
 
   @Test

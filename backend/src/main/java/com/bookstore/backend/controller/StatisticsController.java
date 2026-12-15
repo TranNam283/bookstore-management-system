@@ -25,37 +25,6 @@ public class StatisticsController {
     this.statisticsService = statisticsService;
   }
 
-  @GetMapping("/overview")
-  public ResponseEntity<Map<String, Object>> overview() {
-    return ResponseEntity.ok(statisticsService.getOverview());
-  }
-
-  // tổng tiền hóa đơn từ ngày A đến ngày B, theo ngày / tháng / quý / năm
-  @GetMapping("/revenue")
-  public ResponseEntity<Map<String, Object>> revenue(
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(defaultValue = "month") String groupBy) {
-    return ResponseEntity.ok(statisticsService.getRevenue(from, to, GroupBy.from(groupBy)));
-  }
-
-  // tổng thu (hóa đơn) - tổng chi (phiếu nhập) - lợi nhuận
-  @GetMapping("/profit")
-  public ResponseEntity<Map<String, Object>> profit(
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(defaultValue = "month") String groupBy) {
-    return ResponseEntity.ok(statisticsService.getProfit(from, to, GroupBy.from(groupBy)));
-  }
-
-  // tổng tiền hóa đơn theo nhân viên
-  @GetMapping("/by-staff")
-  public ResponseEntity<Map<String, Object>> byStaff(
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-    return ResponseEntity.ok(statisticsService.getRevenueByStaff(from, to));
-  }
-
   // top sách + thể loại bán chạy của 1 kỳ (ngày / tuần / tháng / quý / năm chứa ngày date)
   // hoặc của khoảng from - to; kèm số liệu kỳ liền trước để so sánh
   @GetMapping("/top-books")
@@ -68,30 +37,6 @@ public class StatisticsController {
       @RequestParam(defaultValue = "false") boolean deliveredOnly) {
     return ResponseEntity.ok(
         statisticsService.getTopBooks(GroupBy.from(period), date, from, to, limit, deliveredOnly));
-  }
-
-  // hàng bán chạy theo từng kỳ (mỗi tháng / quý / năm một bảng xếp hạng sách + thể loại)
-  @GetMapping("/bestsellers")
-  public ResponseEntity<Map<String, Object>> bestsellers(
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-      @RequestParam(defaultValue = "quarter") String groupBy,
-      @RequestParam(defaultValue = "10") int limit,
-      @RequestParam(defaultValue = "false") boolean deliveredOnly) {
-    return ResponseEntity.ok(
-        statisticsService.getBestsellersByPeriod(
-            from, to, GroupBy.from(groupBy), limit, deliveredOnly));
-  }
-
-  // mùa vụ: cùng quý / tháng qua các năm -> dự báo & đề xuất số lượng nhập hàng
-  @GetMapping("/seasonal")
-  public ResponseEntity<Map<String, Object>> seasonal(
-      @RequestParam(defaultValue = "quarter") String unit,
-      @RequestParam int index,
-      @RequestParam(defaultValue = "20") int limit,
-      @RequestParam(defaultValue = "false") boolean deliveredOnly) {
-    return ResponseEntity.ok(
-        statisticsService.getSeasonal(GroupBy.from(unit), index, limit, deliveredOnly));
   }
 
   // bảng thống kê theo mẫu (bảng chéo hàng x cột, cột TC, dòng TC):

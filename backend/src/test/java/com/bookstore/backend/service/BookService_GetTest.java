@@ -201,20 +201,6 @@ class BookService_GetTest {
     assertEquals("Sample Book", result.getContent().get(0).getTitle());
   }
 
-  // Lấy sách theo tổng số đã bán
-  @Test
-  void testGetAllBooksByTotalSold_Success() {
-    Page<Book> page = new PageImpl<>(List.of(sampleBook));
-
-    when(bookRepository.findByStatusInOrderByTotalSold(anyList(), any(Pageable.class)))
-        .thenReturn(page);
-    when(orderDetailRepository.findTotalSoldByBook("book1")).thenReturn(100L);
-
-    List<BookDTO> result = bookService.getAllBooksByTotalSold();
-
-    assertEquals(1, result.size());
-  }
-
   @Test
   void testGetActiveBooksByTotalSold_Success() {
     Page<Book> page = new PageImpl<>(List.of(sampleBook));

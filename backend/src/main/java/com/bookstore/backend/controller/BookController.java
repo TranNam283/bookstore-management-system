@@ -96,12 +96,6 @@ public class BookController {
             "total", bookPage.getTotalElements()));
   }
 
-  @GetMapping("/bestseller")
-  public ResponseEntity<?> getAllBooksByTotalSold() {
-    List<BookDTO> bestsellerBooks = bookService.getAllBooksByTotalSold();
-    return ResponseEntity.ok(Map.of("books", bestsellerBooks));
-  }
-
   @GetMapping("/active/bestseller")
   public ResponseEntity<?> getActiveBooksByTotalSold() {
     List<BookDTO> bestsellerBooks = bookService.getActiveBooksByTotalSold();

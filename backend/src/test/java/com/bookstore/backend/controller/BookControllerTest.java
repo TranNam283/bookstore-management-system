@@ -124,15 +124,6 @@ class BookControllerTest {
 
   @Test
   @WithMockUser
-  void getBestsellerBooks() throws Exception {
-
-    Mockito.when(bookService.getAllBooksByTotalSold()).thenReturn(List.of(bookDTO));
-
-    mockMvc.perform(get("/api/book/bestseller")).andExpect(status().isOk());
-  }
-
-  @Test
-  @WithMockUser
   void getBookById_shouldReturnDetail() throws Exception {
 
     Mockito.when(bookService.getBookById("b1")).thenReturn(bookDetailDTO);

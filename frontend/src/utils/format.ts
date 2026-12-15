@@ -48,13 +48,3 @@ export const ORDER_STATUS: Record<number, string> = {
   4: "Đã hủy",
   5: "Trả hàng",
 };
-
-export const ORDER_STATUS_COLOR: Record<number, string> = {
-  [-1]: "text-gray-500",
-  0: "text-amber-600",
-  1: "text-blue-600",
-  2: "text-indigo-600",
-  3: "text-emerald-700",
-  4: "text-red-600",
-  5: "text-orange-600",
-};

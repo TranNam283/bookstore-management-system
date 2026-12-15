@@ -10,9 +10,6 @@ import type {
   SearchResponse,
 } from "../../types/type";
 
-/** Đọc nhóm điều kiện đã lưu trong URL (?adv=...) để F5 không mất bộ lọc. */
-export const parseGroups = parseSearchGroups;
-
 /**
  * Trạng thái tìm kiếm nâng cao lưu trên URL: q, adv (nhóm điều kiện), page, limit, sortBy, sortDir.
  * `quickConditions` là các điều kiện lọc nhanh (ví dụ trạng thái) được ghép thêm bằng AND.
@@ -24,7 +21,8 @@ export function useAdvancedSearchState(
   const [searchParams, setSearchParams] = useSearchParams();
 
   const keyword = searchParams.get("q") || "";
-  const groups = useMemo(() => parseGroups(searchParams.get("adv")), [searchParams]);
+  // Nhóm điều kiện lưu trên URL (?adv=...) để F5 không mất bộ lọc
+  const groups = useMemo(() => parseSearchGroups(searchParams.get("adv")), [searchParams]);
   const page = parseInt(searchParams.get("page") || "1", 10);
   const limit = parseInt(searchParams.get("limit") || String(defaultLimit), 10);
   const sortBy = searchParams.get("sortBy") || undefined;
