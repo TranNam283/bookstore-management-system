@@ -1,5 +1,6 @@
 package com.bookstore.backend.controller;
 
+import com.bookstore.backend.service.InvoiceStatisticsService;
 import com.bookstore.backend.service.StatisticsService;
 import com.bookstore.backend.service.StatisticsService.GroupBy;
 import java.time.LocalDate;
@@ -20,9 +21,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class StatisticsController {
 
   private final StatisticsService statisticsService;
+  private final InvoiceStatisticsService invoiceStatisticsService;
 
-  public StatisticsController(StatisticsService statisticsService) {
+  public StatisticsController(
+      StatisticsService statisticsService, InvoiceStatisticsService invoiceStatisticsService) {
     this.statisticsService = statisticsService;
+    this.invoiceStatisticsService = invoiceStatisticsService;
   }
 
   // top sách + thể loại bán chạy của 1 kỳ (ngày / tuần / tháng / quý / năm chứa ngày date)
@@ -46,7 +50,7 @@ public class StatisticsController {
   //  product  : sản phẩm x quý (top quý), measure = amount | quantity
   //  customer : khách hàng x quý (by=quarter) hoặc x năm (by=year)
   @GetMapping("/table/{type}")
-  public ResponseEntity<StatisticsService.PivotTable> table(
+  public ResponseEntity<InvoiceStatisticsService.PivotTable> table(
       @PathVariable String type,
       @RequestParam(required = false) Integer year,
       @RequestParam(required = false) String by,
@@ -60,7 +64,7 @@ public class StatisticsController {
       @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top) {
     return ResponseEntity.ok(
-        statisticsService.getTable(
+        invoiceStatisticsService.getTable(
             type, year, by, fromYear, toYear, fromDate, toDate, measure, rank, top));
   }
 }
