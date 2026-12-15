@@ -126,7 +126,7 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 | b) Thu – Chi – Lợi nhuận | `getFinanceTable` (`:201`) | Thu / Chi / LN | Q1..Q4 (hoặc T1..T12) | `orders.total`, `import_receipt.total_amount` |
 | c) NV × năm | `getStaffTable` (`:343`) | nhân viên xác nhận | năm | `orders.total` |
 | d) SP × quý (top quý) | `getProductTable` (`:378`) | sách | Q1..Q4 | `orderdetail.line_total` |
-| KH × quý / năm | `getCustomerTable` (`:458`) | khách | quý / năm | `orders.total` |
+| KH × quý / năm | `getCustomerTable` (`:445`) | khách | quý / năm | `orders.total` |
 
 - API: `GET /api/statistics/table/{finance|staff|product|customer}` (`BE/controller/StatisticsController.java:52`).
 - Doanh thu chỉ tính hóa đơn **giao thành công (status = 3)**. Tổng chi chỉ tính phiếu nhập **còn hiệu lực (status = 1)**.
