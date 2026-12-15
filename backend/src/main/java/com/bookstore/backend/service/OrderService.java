@@ -15,6 +15,7 @@ import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
+import com.bookstore.backend.entities.Shipment;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
@@ -24,6 +25,9 @@ import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.service.PromotionService.AppliedDiscount;
 import com.bookstore.backend.service.VoucherService.VoucherQuote;
 import com.bookstore.backend.utils.AdvancedFilter;
+import com.bookstore.backend.utils.OrderStatus;
+import com.bookstore.backend.utils.OrderStatus.Actor;
+import com.bookstore.backend.utils.ShipmentMapper;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.Instant;
@@ -38,9 +42,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -69,10 +73,24 @@ public class OrderService {
       Map.of(
           0, "Chờ xác nhận",
           1, "Xác nhận đơn hàng",
-          2, "Bàn giao vận chuyển",
+          2, "Đơn vị vận chuyển đã lấy hàng",
           3, "Giao hàng thành công",
           4, "Hủy đơn hàng",
-          5, "Khách trả hàng");
+          5, "Duyệt trả hàng",
+          6, "Giao hàng thất bại");
+
+  // Yêu cầu trả hàng của khách
+  public static final String RETURN_REQUESTED = "REQUESTED";
+  public static final String RETURN_APPROVED = "APPROVED";
+  public static final String RETURN_REJECTED = "REJECTED";
+
+  // Đơn MoMo chưa thanh toán quá thời hạn này thì hệ thống tự hủy
+  @Value("${app.payment.timeout-minutes:15}")
+  private int paymentTimeoutMinutes = 15;
+
+  // Khách được yêu cầu trả hàng trong số ngày này kể từ khi nhận hàng
+  @Value("${app.order.return-days:7}")
+  private int returnDays = 7;
 
   // Danh sách đơn hàng trên RAM (phiên 10 phút) dùng cho tìm kiếm & thống kê
   private final ListCache<OrderDTO> orderCache;
@@ -184,6 +202,7 @@ public class OrderService {
                             .fromStatus(h.getFromStatus())
                             .toStatus(h.getToStatus())
                             .staffName(h.getStaff() != null ? h.getStaff().getFullname() : null)
+                            .actor(h.getActor())
                             .note(h.getNote())
                             .createdAt(h.getCreatedAt())
                             .build())
@@ -191,6 +210,17 @@ public class OrderService {
     dto.setExportReceiptCode(
         order.getExportReceipt() != null ? order.getExportReceipt().getReceiptCode() : null);
     dto.setAccountEmail(order.getUser() != null ? order.getUser().getEmail() : null);
+    dto.setShipment(ShipmentMapper.toDTO(order.getShipment(), false));
+    dto.setCancelReason(order.getCancelReason());
+    dto.setCancelledBy(order.getCancelledBy());
+    dto.setDeliveredAt(order.getDeliveredAt());
+    dto.setReturnStatus(order.getReturnStatus());
+    dto.setReturnReason(order.getReturnReason());
+    dto.setReturnRequestedAt(order.getReturnRequestedAt());
+    if (Objects.equals(order.getStatus(), OrderStatus.AWAITING_PAYMENT)
+        && order.getCreatedAt() != null) {
+      dto.setPaymentExpiresAt(order.getCreatedAt().plusMinutes(paymentTimeoutMinutes));
+    }
 
     if (order.getStaff() != null) {
       dto.setStaffId(order.getStaff().getId());
@@ -376,140 +406,460 @@ public class OrderService {
     return convertToDTO(order);
   }
 
-  /**
-   * Các bước xử lý đơn được phép (giống nút chuyển trạng thái ở trang admin): chờ xác nhận → xác
-   * nhận → đang giao → giao thành công → trả hàng; hủy được khi chưa giao xong. Đơn MoMo chờ thanh
-   * toán (-1) chỉ chuyển sang chờ xác nhận khi MoMo báo thanh toán thành công.
-   */
-  private static final Map<Integer, Set<Integer>> NEXT_STATUS =
-      Map.of(
-          0, Set.of(1, 4),
-          1, Set.of(2, 4),
-          2, Set.of(3, 4),
-          3, Set.of(5));
+  // ===================================================== chuyển trạng thái (máy trạng thái)
 
-  private static final Map<Integer, String> STATUS_NAME =
-      Map.of(
-          -1, "Chờ thanh toán",
-          0, "Chờ xác nhận",
-          1, "Đã xác nhận",
-          2, "Đang giao",
-          3, "Giao thành công",
-          4, "Đã hủy",
-          5, "Trả hàng");
+  // trạng thái giao dịch trong bảng payment
+  public static final int PAYMENT_SUCCESS = 1;
+  public static final int PAYMENT_REFUND = 0;
 
-  // cập nhật status của order
-  @Transactional
-  public OrderDTO updateOrderStatus(String orderId, Integer status) {
-    return updateOrderStatus(orderId, status, null);
+  private Order findOrder(String orderId) {
+    return orderRepository
+        .findById(orderId)
+        .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
   }
 
-  // cập nhật status của order, ghi nhận nhân viên xác nhận đơn (0 -> 1)
-  @Transactional
-  public OrderDTO updateOrderStatus(String orderId, Integer status, String staffId) {
-    Order order =
-        orderRepository
-            .findById(orderId)
-            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
-
-    Integer previousStatus = order.getStatus();
-    if (previousStatus != null && (previousStatus == 4 || previousStatus == 5)) {
-      throw new IllegalStateException("Đơn hàng đã hủy / trả hàng, không thể đổi trạng thái");
+  /** Nhân viên (quản trị / bán hàng / kho) theo id, null nếu không phải nhân viên. */
+  private User findStaff(String staffId) {
+    if (staffId == null || staffId.isBlank()) {
+      return null;
     }
-    if (status == null || status < 0 || status > 5) {
-      throw new IllegalArgumentException("Trạng thái không hợp lệ");
+    return userRepository
+        .findById(staffId)
+        .filter(u -> u.getRole() != null && u.getRole() >= 0 && u.getRole() <= 2)
+        .orElse(null);
+  }
+
+  /**
+   * Mọi lần đổi trạng thái hóa đơn đều đi qua hàm này: kiểm tra theo máy trạng thái {@link
+   * OrderStatus} xem người thực hiện có được chuyển không, rồi làm các việc đi kèm (hoàn kho, hoàn
+   * voucher, hoàn tiền, ghi nhận tiền thu hộ, lập phiếu xuất kho) và ghi lịch sử.
+   */
+  private Order changeStatus(Order order, int to, Actor actor, User staff, String note) {
+    int from = order.getStatus() == null ? OrderStatus.PENDING : order.getStatus();
+    if (!OrderStatus.canChange(actor, from, to)) {
+      throw new IllegalStateException(OrderStatus.explainRejection(actor, from, to));
     }
-    if (!status.equals(previousStatus)
-        && !NEXT_STATUS.getOrDefault(previousStatus, Set.of()).contains(status)) {
-      throw new IllegalStateException(
-          "Không thể chuyển đơn từ \""
-              + STATUS_NAME.getOrDefault(previousStatus, String.valueOf(previousStatus))
-              + "\" sang \""
-              + STATUS_NAME.getOrDefault(status, String.valueOf(status))
-              + "\"");
+    boolean closedWithoutSale =
+        to == OrderStatus.CANCELLED
+            || to == OrderStatus.RETURNED
+            || to == OrderStatus.DELIVERY_FAILED;
+
+    // đơn kết thúc mà không bán được: trả hàng về kho (chỉ khi đơn đã trừ kho)
+    if (closedWithoutSale && OrderStatus.holdsStock(from)) {
+      restock(order, staff, to);
     }
-
-    User actor =
-        staffId == null || staffId.isBlank()
-            ? null
-            : userRepository
-                .findById(staffId)
-                .filter(u -> u.getRole() != null && u.getRole() >= 0 && u.getRole() <= 2)
-                .orElse(null);
-
-    if ((status == 4 || status == 5) && order.getStatus() != 4 && order.getStatus() != 5) {
-      // trả tồn kho + ghi thẻ kho
-      if (order.getItems() != null) {
-        for (OrderDetail detail : order.getItems()) {
-          Book book = detail.getBook();
-          book.setStock(book.getStock() + detail.getQuantity());
-          bookRepository.save(book);
-          stockService.record(
-              book,
-              detail.getQuantity(),
-              StockService.CANCEL_RETURN,
-              "ORDER",
-              order.getId(),
-              order.getOrderCode(),
-              actor,
-              status == 4 ? "Hủy đơn - hoàn kho" : "Trả hàng - hoàn kho");
-        }
-      }
-
-      // hủy đơn -> hoàn lượt dùng voucher cho khách (trả hàng thì không hoàn)
-      if (status == 4) {
-        voucherService.release(order.getId());
-      }
-
-      // hoàn tiền momo
-      if ("momo".equalsIgnoreCase(order.getPaymethod())) {
-        Payment payment =
-            paymentRepository
-                .findFirstByOrder_OrderCode(order.getOrderCode())
-                .orElseThrow(() -> new EntityNotFoundException("Thanh toán không tìm thấy"));
-
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("orderId", order.getOrderCode());
-        payload.put("amount", order.getTotal().intValue());
-        payload.put("transId", payment.getTransactionId());
-
-        try {
-          momoService.refundPayment(payload);
-        } catch (Exception e) {
-          throw new RuntimeException("Hoàn tiền Momo thất bại " + e.getMessage(), e);
-        }
-
-        Payment refundPayment =
-            Payment.builder()
-                .order(order)
-                .paymethod("momo")
-                .amount(order.getTotal())
-                .transactionId(payment.getTransactionId())
-                .status(0)
-                .build();
-
-        paymentRepository.save(refundPayment);
-      }
+    // hủy đơn -> hoàn lượt dùng voucher cho khách (trả hàng / giao thất bại thì không hoàn)
+    if (to == OrderStatus.CANCELLED) {
+      voucherService.release(order.getId());
     }
-
+    // khách đã trả tiền mà đơn không thành -> hoàn tiền
+    if (closedWithoutSale) {
+      refundIfPaid(order, note);
+    }
     // nhân viên xác nhận đơn
-    if (status == 1 && order.getStaff() == null && actor != null) {
-      order.setStaff(actor);
+    if (to == OrderStatus.CONFIRMED && order.getStaff() == null && staff != null) {
+      order.setStaff(staff);
       order.setConfirmedAt(LocalDateTime.now());
     }
-
-    order.setStatus(status);
-    if (!status.equals(previousStatus)) {
-      order.addHistory(previousStatus, status, actor, STATUS_NOTE.get(status));
+    if (to == OrderStatus.DELIVERED) {
+      order.setDeliveredAt(LocalDateTime.now());
+      recordCodCollected(order);
     }
-    Order updatedOrder = orderRepository.save(order);
 
-    // bàn giao vận chuyển -> lập phiếu xuất kho bán hàng
-    if (status == 2) {
-      exportReceiptService.createForOrder(updatedOrder, actor);
+    order.setStatus(to);
+    order.addHistory(from, to, actor == Actor.STAFF ? staff : null, note, actor.name());
+    Order saved = orderRepository.save(order);
+
+    // đơn vị vận chuyển lấy hàng -> hàng rời kho -> lập phiếu xuất kho bán hàng
+    if (to == OrderStatus.SHIPPING) {
+      User handover = order.getShipment() != null ? order.getShipment().getCreatedBy() : staff;
+      exportReceiptService.createForOrder(saved, handover);
     }
     invalidateCaches();
-    return convertToDTO(updatedOrder);
+    return saved;
+  }
+
+  /** Trả hàng về kho + ghi thẻ kho. */
+  private void restock(Order order, User staff, int to) {
+    if (order.getItems() == null) {
+      return;
+    }
+    String note =
+        to == OrderStatus.CANCELLED
+            ? "Hủy đơn - hoàn kho"
+            : to == OrderStatus.RETURNED
+                ? "Trả hàng - hoàn kho"
+                : "Giao thất bại - hàng hoàn về kho";
+    for (OrderDetail detail : order.getItems()) {
+      Book book = detail.getBook();
+      book.setStock(book.getStock() + detail.getQuantity());
+      bookRepository.save(book);
+      stockService.record(
+          book,
+          detail.getQuantity(),
+          StockService.CANCEL_RETURN,
+          "ORDER",
+          order.getId(),
+          order.getOrderCode(),
+          staff,
+          note);
+    }
+  }
+
+  /**
+   * Khách đã trả tiền (MoMo trả trước, hoặc COD đã thu khi giao hàng) mà đơn bị hủy / trả hàng /
+   * giao thất bại thì hoàn tiền: MoMo hoàn qua cổng thanh toán, COD hoàn tiền mặt / chuyển khoản.
+   * Mỗi đơn chỉ hoàn một lần.
+   */
+  private void refundIfPaid(Order order, String reason) {
+    Payment paid =
+        paymentRepository
+            .findFirstByOrder_IdAndStatusOrderByCreatedAtDesc(order.getId(), PAYMENT_SUCCESS)
+            .orElse(null);
+    if (paid == null
+        || paymentRepository.existsByOrder_IdAndStatus(order.getId(), PAYMENT_REFUND)) {
+      return;
+    }
+    double amount = paid.getAmount() != null ? paid.getAmount() : nz(order.getTotal());
+    if ("momo".equalsIgnoreCase(paid.getPaymethod())) {
+      // lỗi hoàn tiền -> ném lỗi -> rollback, đơn giữ nguyên trạng thái
+      momoService.refund(order.getOrderCode(), paid.getTransactionId(), amount, reason);
+    }
+    paymentRepository.save(
+        Payment.builder()
+            .order(order)
+            .paymethod(paid.getPaymethod())
+            .amount(amount)
+            .transactionId(paid.getTransactionId())
+            .status(PAYMENT_REFUND)
+            .build());
+  }
+
+  /** Giao thành công đơn COD: đơn vị vận chuyển đã thu hộ tiền của khách -> ghi nhận thanh toán. */
+  private void recordCodCollected(Order order) {
+    if (!"cod".equalsIgnoreCase(order.getPaymethod())) {
+      return;
+    }
+    Shipment shipment = order.getShipment();
+    paymentRepository.save(
+        Payment.builder()
+            .order(order)
+            .paymethod("cod")
+            .amount(nz(order.getTotal()))
+            .transactionId(shipment != null ? shipment.getTrackingCode() : null)
+            .status(PAYMENT_SUCCESS)
+            .build());
+  }
+
+  /** Hủy đơn: ghi lý do và người hủy; vận đơn chưa lấy hàng thì hủy luôn vận đơn. */
+  private Order cancel(Order order, Actor actor, User staff, String reason) {
+    String why = reason == null || reason.isBlank() ? null : reason.trim();
+    if (why == null) {
+      why = actor == Actor.STAFF ? "Cửa hàng hủy đơn" : "Không nêu lý do";
+    }
+    if (why.length() > 200) {
+      why = why.substring(0, 200);
+    }
+    int from = order.getStatus() == null ? OrderStatus.PENDING : order.getStatus();
+    if (!OrderStatus.canChange(actor, from, OrderStatus.CANCELLED)) {
+      throw new IllegalStateException(
+          OrderStatus.explainRejection(actor, from, OrderStatus.CANCELLED));
+    }
+    order.setCancelReason(why);
+    order.setCancelledBy(actor.name());
+    Shipment shipment = order.getShipment();
+    if (shipment != null && shipment.canMoveTo(Shipment.CANCELLED)) {
+      shipment.setStatus(Shipment.CANCELLED);
+      shipment.addEvent(
+          Shipment.CANCELLED, "Cửa hàng hủy vận đơn trước khi lấy hàng", null, LocalDateTime.now());
+    }
+    return changeStatus(
+        order, OrderStatus.CANCELLED, actor, staff, actor.label() + " hủy đơn: " + why);
+  }
+
+  // ----------------------------------------------------- nhân viên (trang quản trị)
+
+  @Transactional
+  public OrderDTO updateOrderStatus(String orderId, Integer status) {
+    return updateOrderStatus(orderId, status, null, null);
+  }
+
+  @Transactional
+  public OrderDTO updateOrderStatus(String orderId, Integer status, String staffId) {
+    return updateOrderStatus(orderId, status, staffId, null);
+  }
+
+  /**
+   * Nhân viên chỉ làm các bước của cửa hàng: xác nhận đơn (0 -> 1) và hủy đơn khi chưa giao cho đơn
+   * vị vận chuyển. "Đang giao" / "Giao thành công" / "Giao thất bại" do đơn vị vận chuyển báo về;
+   * "Trả hàng" bắt đầu từ yêu cầu của khách.
+   */
+  @Transactional
+  public OrderDTO updateOrderStatus(String orderId, Integer status, String staffId, String reason) {
+    Order order = findOrder(orderId);
+    if (!OrderStatus.isValid(status)) {
+      throw new IllegalArgumentException("Trạng thái không hợp lệ");
+    }
+    if (status.equals(order.getStatus())) {
+      return convertToDTO(order);
+    }
+    User staff = findStaff(staffId);
+    if (status == OrderStatus.CANCELLED) {
+      return convertToDTO(cancel(order, Actor.STAFF, staff, reason));
+    }
+    if (status == OrderStatus.RETURNED
+        && Objects.equals(order.getStatus(), OrderStatus.DELIVERED)) {
+      throw new IllegalStateException(
+          "Trả hàng bắt đầu từ yêu cầu của khách: khi khách gửi yêu cầu, dùng nút \"Duyệt trả"
+              + " hàng\"");
+    }
+    return convertToDTO(changeStatus(order, status, Actor.STAFF, staff, STATUS_NOTE.get(status)));
+  }
+
+  /**
+   * Nhân viên duyệt yêu cầu trả hàng của khách (đã nhận lại hàng) -> Trả hàng, hoàn kho, hoàn tiền.
+   */
+  @Transactional
+  public OrderDTO approveReturn(String orderId, String staffId) {
+    Order order = findOrder(orderId);
+    if (!RETURN_REQUESTED.equals(order.getReturnStatus())) {
+      throw new IllegalStateException("Đơn không có yêu cầu trả hàng đang chờ duyệt");
+    }
+    order.setReturnStatus(RETURN_APPROVED);
+    return convertToDTO(
+        changeStatus(
+            order,
+            OrderStatus.RETURNED,
+            Actor.STAFF,
+            findStaff(staffId),
+            "Duyệt trả hàng: " + order.getReturnReason()));
+  }
+
+  /** Nhân viên từ chối yêu cầu trả hàng (đơn giữ trạng thái Giao thành công). */
+  @Transactional
+  public OrderDTO rejectReturn(String orderId, String staffId, String reason) {
+    Order order = findOrder(orderId);
+    if (!RETURN_REQUESTED.equals(order.getReturnStatus())) {
+      throw new IllegalStateException("Đơn không có yêu cầu trả hàng đang chờ duyệt");
+    }
+    String why = reason == null || reason.isBlank() ? "Không đủ điều kiện trả hàng" : reason.trim();
+    order.setReturnStatus(RETURN_REJECTED);
+    order.addHistory(
+        order.getStatus(),
+        order.getStatus(),
+        findStaff(staffId),
+        "Từ chối trả hàng: " + why,
+        Actor.STAFF.name());
+    Order saved = orderRepository.save(order);
+    invalidateCaches();
+    return convertToDTO(saved);
+  }
+
+  // ----------------------------------------------------- khách hàng
+
+  private Order findCustomerOrder(String userId, String orderCode) {
+    return orderRepository
+        .findByUserIdAndOrderCode(userId, orderCode)
+        .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+  }
+
+  /** Khách tự hủy đơn khi đơn còn "Chờ thanh toán" hoặc "Chờ xác nhận". */
+  @Transactional
+  public OrderDTO cancelByCustomer(String userId, String orderCode, String reason) {
+    if (reason == null || reason.isBlank()) {
+      throw new IllegalArgumentException("Vui lòng chọn lý do hủy đơn");
+    }
+    return convertToDTO(cancel(findCustomerOrder(userId, orderCode), Actor.CUSTOMER, null, reason));
+  }
+
+  /** Khách yêu cầu trả hàng trong {@code returnDays} ngày kể từ khi nhận hàng; nhân viên duyệt. */
+  @Transactional
+  public OrderDTO requestReturn(String userId, String orderCode, String reason) {
+    if (reason == null || reason.isBlank()) {
+      throw new IllegalArgumentException("Vui lòng nhập lý do trả hàng");
+    }
+    Order order = findCustomerOrder(userId, orderCode);
+    if (!Objects.equals(order.getStatus(), OrderStatus.DELIVERED)) {
+      throw new IllegalStateException("Chỉ yêu cầu trả hàng với đơn đã giao thành công");
+    }
+    if (order.getReturnStatus() != null) {
+      throw new IllegalStateException(
+          RETURN_REQUESTED.equals(order.getReturnStatus())
+              ? "Đơn đã có yêu cầu trả hàng, vui lòng chờ cửa hàng duyệt"
+              : "Yêu cầu trả hàng của đơn này đã được xử lý");
+    }
+    LocalDateTime received =
+        order.getDeliveredAt() != null ? order.getDeliveredAt() : order.getCreatedAt();
+    if (received != null && received.plusDays(returnDays).isBefore(LocalDateTime.now())) {
+      throw new IllegalStateException(
+          "Đã quá " + returnDays + " ngày kể từ khi nhận hàng, không thể yêu cầu trả hàng");
+    }
+    String why = reason.trim().length() > 200 ? reason.trim().substring(0, 200) : reason.trim();
+    order.setReturnStatus(RETURN_REQUESTED);
+    order.setReturnReason(why);
+    order.setReturnRequestedAt(LocalDateTime.now());
+    order.addHistory(
+        OrderStatus.DELIVERED,
+        OrderStatus.DELIVERED,
+        null,
+        "Khách yêu cầu trả hàng: " + why,
+        Actor.CUSTOMER.name());
+    Order saved = orderRepository.save(order);
+    invalidateCaches();
+    return convertToDTO(saved);
+  }
+
+  // ----------------------------------------------------- đơn vị vận chuyển (bên thứ 3)
+
+  /** Đơn vị vận chuyển báo về: lấy hàng (-> Đang giao), giao thành công, giao thất bại. */
+  @Transactional
+  public Order applyCarrierStatus(Order order, int to, String note) {
+    return changeStatus(order, to, Actor.CARRIER, null, note);
+  }
+
+  public OrderDTO toDTO(Order order) {
+    return convertToDTO(order);
+  }
+
+  // ----------------------------------------------------- cổng thanh toán MoMo (bên thứ 3)
+
+  /** Kết quả xử lý thanh toán, để chuyển khách về đúng trang. */
+  public enum PaymentOutcome {
+    PAID,
+    FAILED,
+    OUT_OF_STOCK,
+    LATE_REFUNDED
+  }
+
+  public record PaymentResult(PaymentOutcome outcome, String orderCode) {}
+
+  /**
+   * Xử lý kết quả thanh toán MoMo (MoMo gọi IPN về server, hoặc chuyển khách về redirectUrl). Chỉ
+   * tin kết quả có chữ ký hợp lệ; MoMo báo nhiều lần cho cùng một đơn vẫn chỉ xử lý một lần.
+   */
+  @Transactional
+  public PaymentResult handleMomoResult(Map<String, String> params) {
+    if (!momoService.verifySignature(params)) {
+      throw new IllegalArgumentException("Chữ ký kết quả thanh toán không hợp lệ");
+    }
+    String orderCode = MomoService.orderCodeOf(params.get("orderId"));
+    Order order =
+        orderRepository
+            .findByOrderCode(orderCode)
+            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
+    int status = order.getStatus() == null ? OrderStatus.PENDING : order.getStatus();
+
+    // thanh toán thất bại / khách hủy giao dịch: đơn vẫn chờ thanh toán đến hết hạn
+    if (!MomoService.RESULT_SUCCESS.equals(params.get("resultCode"))) {
+      if (status == OrderStatus.AWAITING_PAYMENT) {
+        order.addHistory(
+            status,
+            status,
+            null,
+            "Thanh toán MoMo không thành công: " + params.getOrDefault("message", ""),
+            Actor.PAYMENT.name());
+        orderRepository.save(order);
+        invalidateCaches();
+      }
+      return new PaymentResult(PaymentOutcome.FAILED, orderCode);
+    }
+
+    if (!String.valueOf(Math.round(nz(order.getTotal()))).equals(params.get("amount"))) {
+      throw new IllegalArgumentException("Số tiền thanh toán không khớp với hóa đơn");
+    }
+    String transId = params.get("transId");
+
+    if (status != OrderStatus.AWAITING_PAYMENT) {
+      boolean recorded =
+          paymentRepository.existsByOrder_IdAndStatus(order.getId(), PAYMENT_SUCCESS);
+      if (status == OrderStatus.CANCELLED) {
+        // tiền về sau khi đơn đã hủy (quá hạn / khách hủy) -> ghi nhận rồi hoàn tiền ngay
+        if (!recorded) {
+          savePayment(order, transId);
+          refundIfPaid(order, "Thanh toán sau khi đơn đã hủy");
+          order.addHistory(
+              status,
+              status,
+              null,
+              "Nhận tiền MoMo sau khi đơn đã hủy - đã hoàn tiền cho khách",
+              Actor.PAYMENT.name());
+          orderRepository.save(order);
+          invalidateCaches();
+        }
+        return new PaymentResult(PaymentOutcome.LATE_REFUNDED, orderCode);
+      }
+      // MoMo báo lại (IPN và redirect cùng báo) -> đã xử lý rồi
+      return new PaymentResult(PaymentOutcome.PAID, orderCode);
+    }
+
+    savePayment(order, transId);
+
+    boolean enoughStock =
+        order.getItems() == null
+            || order.getItems().stream()
+                .allMatch(d -> d.getQuantity() <= nzInt(d.getBook().getStock()));
+    if (!enoughStock) {
+      // sách đã hết trong lúc khách thanh toán -> hủy đơn, hoàn tiền
+      order.setCancelReason("Sách đã hết hàng khi thanh toán - đã hoàn tiền");
+      order.setCancelledBy(Actor.PAYMENT.name());
+      changeStatus(
+          order,
+          OrderStatus.CANCELLED,
+          Actor.PAYMENT,
+          null,
+          "Sách đã hết hàng khi thanh toán - hủy đơn, hoàn tiền MoMo");
+      return new PaymentResult(PaymentOutcome.OUT_OF_STOCK, orderCode);
+    }
+
+    // đủ hàng: trừ kho, chuyển sang Chờ xác nhận, ghi thẻ kho, xóa giỏ hàng
+    for (OrderDetail detail : order.getItems()) {
+      Book book = detail.getBook();
+      book.setStock(book.getStock() - detail.getQuantity());
+      bookRepository.save(book);
+    }
+    Order saved =
+        changeStatus(
+            order,
+            OrderStatus.PENDING,
+            Actor.PAYMENT,
+            null,
+            "Thanh toán MoMo thành công (mã giao dịch " + transId + ")");
+    for (OrderDetail detail : saved.getItems()) {
+      stockService.record(
+          detail.getBook(),
+          -detail.getQuantity(),
+          StockService.SALE,
+          "ORDER",
+          saved.getId(),
+          saved.getOrderCode(),
+          null,
+          "Bán hàng (MoMo)");
+    }
+    if (saved.getUser() != null) {
+      cartRepository.findByUserId(saved.getUser().getId()).ifPresent(cartRepository::delete);
+    }
+    return new PaymentResult(PaymentOutcome.PAID, orderCode);
+  }
+
+  private void savePayment(Order order, String transId) {
+    paymentRepository.save(
+        Payment.builder()
+            .order(order)
+            .paymethod("momo")
+            .amount(nz(order.getTotal()))
+            .transactionId(transId)
+            .status(PAYMENT_SUCCESS)
+            .build());
+  }
+
+  private static int nzInt(Integer value) {
+    return value == null ? 0 : value;
+  }
+
+  /** Hạn thanh toán của đơn chờ thanh toán (null nếu đơn không chờ thanh toán). */
+  public boolean isPaymentExpired(OrderDTO order) {
+    return order.getPaymentExpiresAt() != null
+        && order.getPaymentExpiresAt().isBefore(LocalDateTime.now());
   }
 
   // order cho customer
@@ -623,7 +973,13 @@ public class OrderService {
     }
 
     order.addHistory(
-        null, status, null, status == 0 ? "Khách hàng đặt hàng (COD)" : "Chờ thanh toán MoMo");
+        null,
+        status,
+        null,
+        status == 0
+            ? "Khách hàng đặt hàng (COD)"
+            : "Khách hàng đặt hàng, chờ thanh toán MoMo (hạn " + paymentTimeoutMinutes + " phút)",
+        Actor.CUSTOMER.name());
     Order savedOrder = orderRepository.save(order);
 
     // ghi nhận 1 lượt dùng voucher (hết lượt giữa chừng -> lỗi -> rollback cả hóa đơn)
@@ -723,11 +1079,11 @@ public class OrderService {
     Pageable pageable = PageRequest.of(page - 1, limit, Sort.by("createdAt").descending());
     Page<Order> orderPage;
 
-    // không lấy order có status = -1
-    if (status != null && status >= 0) {
+    // lấy cả đơn chờ thanh toán (-1) để khách thanh toán lại hoặc hủy
+    if (status != null) {
       orderPage = orderRepository.findByUserIdAndStatus(userId, status, pageable);
     } else {
-      orderPage = orderRepository.findByUserIdAndStatusGreaterThanEqual(userId, 0, pageable);
+      orderPage = orderRepository.findByUserId(userId, pageable);
     }
 
     return orderPage.map(this::convertToDTO);
@@ -741,18 +1097,17 @@ public class OrderService {
     return convertToDTO(order);
   }
 
-  // Chạy mỗi 30 phút để xóa order status -1 chưa thanh toán quá 90 phút
-  @Scheduled(fixedRate = 30 * 60 * 1000)
-  public void cleanupUnpaidOrders() {
-    LocalDateTime cutoff = LocalDateTime.now().minusMinutes(90);
-
-    // Tìm các đơn có status = -1 (chưa thanh toán) và quá 90 phút
-    List<Order> expiredOrders = orderRepository.findByStatusAndCreatedAtBefore(-1, cutoff);
-
-    if (!expiredOrders.isEmpty()) {
-      expiredOrders.forEach(o -> voucherService.release(o.getId()));
-      orderRepository.deleteAll(expiredOrders);
-      invalidateCaches();
+  /**
+   * Mỗi phút: đơn MoMo chờ thanh toán quá {@code paymentTimeoutMinutes} phút thì hệ thống tự hủy
+   * (giữ lại hóa đơn để khách / cửa hàng tra cứu, hoàn lượt voucher). Trước đây đơn bị xóa hẳn.
+   */
+  @Scheduled(fixedDelay = 60_000, initialDelay = 20_000)
+  @Transactional
+  public void cancelExpiredPayments() {
+    LocalDateTime cutoff = LocalDateTime.now().minusMinutes(paymentTimeoutMinutes);
+    for (Order order :
+        orderRepository.findByStatusAndCreatedAtBefore(OrderStatus.AWAITING_PAYMENT, cutoff)) {
+      cancel(order, Actor.SYSTEM, null, "Quá hạn thanh toán " + paymentTimeoutMinutes + " phút");
     }
   }
 }

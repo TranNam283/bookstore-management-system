@@ -52,7 +52,8 @@ public class PdfReportService {
           2, "Đang giao",
           3, "Giao thành công",
           4, "Đã hủy",
-          5, "Trả hàng");
+          5, "Trả hàng",
+          6, "Giao thất bại");
 
   private final BaseFont regular;
   private final BaseFont bold;

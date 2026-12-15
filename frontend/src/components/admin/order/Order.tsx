@@ -4,7 +4,7 @@ import { printInvoice } from "../../../utils/printInvoice";
 import { downloadReport } from "../../../utils/download";
 import Badge from "../ui/Badge";
 import PageHeader from "../ui/PageHeader";
-import { ORDER_STATUS_TONE } from "../../../utils/labels";
+import { ORDER_ACTOR, ORDER_STATUS_TONE, RETURN_STATUS } from "../../../utils/labels";
 import toast from "react-hot-toast";
 import Image from "../../Image";
 import Pagination from "../Pagination";
@@ -14,7 +14,8 @@ import SortableTh from "../SortableTh";
 import AdvancedSearchPanel from "../AdvancedSearchPanel";
 import useAdvancedSearch, { useAdvancedSearchState } from "../../../hooks/admin/useAdvancedSearch";
 import { useOrderSearchOptions, useOrderStatusCount } from "../../../hooks/admin/useSearchOptions";
-import useUpdateStatusOrder from "../../../hooks/admin/useUpdateStatusOrder";
+import useOrderActions from "../../../hooks/admin/useOrderActions";
+import OrderProcessPanel from "./OrderProcessPanel";
 import type { Order as OrderType, SearchCondition, SearchField } from "../../../types/type";
 import {
   ORDER_STATUS,
@@ -23,24 +24,14 @@ import {
   formatNumber,
 } from "../../../utils/format";
 
-// trạng thái kế tiếp được phép chọn
-const NEXT_STATUS: Record<number, number[]> = {
-  [-1]: [],
-  0: [1, 4],
-  1: [2, 4],
-  2: [3, 4],
-  3: [5],
-  4: [],
-  5: [],
-};
-
 const STATUS_FILTERS: { label: string; value: string | null }[] = [
   { label: "Tất cả", value: null },
   { label: "Chờ thanh toán", value: "-1" },
   { label: "Chờ xác nhận", value: "0" },
-  { label: "Xác nhận", value: "1" },
+  { label: "Đã xác nhận", value: "1" },
   { label: "Đang giao", value: "2" },
   { label: "Giao thành công", value: "3" },
+  { label: "Giao thất bại", value: "6" },
   { label: "Đã hủy", value: "4" },
   { label: "Trả hàng", value: "5" },
 ];
@@ -64,7 +55,7 @@ function Order() {
     useAdvancedSearch<OrderType>("/api/order/search", request);
   const { counts, mutate: mutateCounts } = useOrderStatusCount();
   const { cities, paymethods, staffs } = useOrderSearchOptions();
-  const { updateStatusOrder, isLoading: isUpdating } = useUpdateStatusOrder();
+  const actions = useOrderActions(() => Promise.all([mutate(), mutateCounts()]));
 
   const fields: SearchField[] = useMemo(
     () => [
@@ -129,17 +120,6 @@ function Order() {
     params.set("page", "1");
     params.delete("selected");
     setSearchParams(params);
-  };
-
-  const handleUpdateStatus = async (id: string, status: number) => {
-    try {
-      const done = await updateStatusOrder(id, status);
-      if (done) {
-        await Promise.all([mutate(), mutateCounts()]);
-      }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Cập nhật thất bại");
-    }
   };
 
   const countOf = (value: string | null) =>
@@ -250,6 +230,11 @@ function Order() {
                       <td>{order.staffName ?? <span className="text-gray-400">-</span>}</td>
                       <td>
                         <Badge tone={ORDER_STATUS_TONE[order.status]}>{ORDER_STATUS[order.status]}</Badge>
+                        {order.returnStatus === "REQUESTED" && (
+                          <span className="ml-1" title={RETURN_STATUS.REQUESTED.label}>
+                            <Badge tone="amber">↩ YC trả</Badge>
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -415,21 +400,6 @@ function Order() {
                 <span className="text-gray-500">Trạng thái</span>
                 <span className="flex items-center gap-2">
                   <Badge tone={ORDER_STATUS_TONE[selected.status]}>{ORDER_STATUS[selected.status]}</Badge>
-                  {NEXT_STATUS[selected.status]?.length > 0 && (
-                    <select
-                      disabled={isUpdating}
-                      value=""
-                      onChange={(e) => e.target.value && handleUpdateStatus(selected.id, Number(e.target.value))}
-                      className="border border-gray-300 px-1 py-[2px] text-[12px]"
-                    >
-                      <option value="">Chuyển sang...</option>
-                      {NEXT_STATUS[selected.status].map((s) => (
-                        <option key={s} value={s}>
-                          {ORDER_STATUS[s]}
-                        </option>
-                      ))}
-                    </select>
-                  )}
                 </span>
                 <span className="text-gray-500">Phiếu xuất kho</span>
                 <span>
@@ -441,10 +411,20 @@ function Order() {
                       {selected.exportReceiptCode}
                     </Link>
                   ) : (
-                    <span className="text-gray-400">Chưa xuất kho (lập khi chuyển “Đang giao”)</span>
+                    <span className="text-gray-400">Chưa xuất kho (tự lập khi ĐVVC lấy hàng)</span>
                   )}
                 </span>
               </div>
+
+              <OrderProcessPanel
+                order={selected}
+                busy={actions.isLoading}
+                onConfirm={() => actions.confirmOrder(selected)}
+                onCreateShipment={() => actions.createShipment(selected)}
+                onCancel={() => actions.cancelOrder(selected)}
+                onApproveReturn={() => actions.approveReturn(selected)}
+                onRejectReturn={() => actions.rejectReturn(selected)}
+              />
 
               <div>
                 <div className="mb-1 font-semibold text-gray-700">Lịch sử xử lý</div>
@@ -458,6 +438,11 @@ function Order() {
                           <span className="text-[12px] text-gray-500">{formatDateTime(h.createdAt)}</span>
                         </div>
                         <div className="text-[12px] text-gray-700">
+                          {h.actor && ORDER_ACTOR[h.actor] && (
+                            <span className="mr-1">
+                              <Badge tone={ORDER_ACTOR[h.actor].tone}>{ORDER_ACTOR[h.actor].label}</Badge>
+                            </span>
+                          )}
                           {h.note}
                           {h.staffName ? ` – ${h.staffName}` : ""}
                         </div>

@@ -209,7 +209,7 @@ function CheckoutForm() {
 
     if (paymethod === "cod") {
       try {
-        await addOrder({
+        const res = await addOrder({
           fullname: data.fullname,
           phone: data.phone,
           speaddress: data.speaddress,
@@ -221,7 +221,7 @@ function CheckoutForm() {
         });
 
         setIsOrderPlaced(true);
-        navigate("/order-result?result=successful");
+        navigate(`/order-result?result=successful&orderCode=${res.orderCode}`);
 
         mutateCart({ items: [] }, false);
       } catch (err: any) {
@@ -241,10 +241,20 @@ function CheckoutForm() {
         });
 
         setIsOrderPlaced(true);
-        const momoResponse = await createPaymentMomo(res.orderCode);
-        window.location.href = momoResponse.payUrl;
+        try {
+          // chuyển sang trang thanh toán MoMo (chế độ giả lập: trang MoMo giả lập của web)
+          const momoResponse = await createPaymentMomo(res.orderCode);
+          window.location.href = momoResponse.payUrl;
+        } catch (payErr: any) {
+          // đơn đã tạo (chờ thanh toán): khách thanh toán lại trong chi tiết đơn hàng
+          toast.error(
+            payErr?.response?.data?.message ||
+              "Chưa mở được trang thanh toán MoMo, bạn có thể thanh toán lại trong mục Đơn hàng",
+          );
+          navigate(`/order/${res.orderCode}`);
+        }
       } catch (err: any) {
-        toast.error(err?.response?.data?.message);
+        toast.error(err?.response?.data?.message || "Đặt hàng thất bại");
       }
     }
   };

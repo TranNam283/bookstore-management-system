@@ -46,7 +46,7 @@ public class OrderController {
           LocalDate end) {
     Page<OrderDTO> orderPage = orderService.getAllOrders(page, limit, q, status, start, end);
 
-    List<Integer> statuses = Arrays.asList(0, 3, 4, 5);
+    List<Integer> statuses = Arrays.asList(0, 3, 4, 5, 6);
     Map<Integer, Long> totalByStatus = orderService.getOrderCountByStatus(statuses);
 
     return ResponseEntity.ok(
@@ -72,7 +72,7 @@ public class OrderController {
   @GetMapping("/status-count")
   public ResponseEntity<Map<Integer, Long>> getStatusCount() {
     return ResponseEntity.ok(
-        orderService.getOrderCountByStatus(Arrays.asList(-1, 0, 1, 2, 3, 4, 5)));
+        orderService.getOrderCountByStatus(Arrays.asList(-1, 0, 1, 2, 3, 4, 5, 6)));
   }
 
   @GetMapping("/{id}")
@@ -81,14 +81,40 @@ public class OrderController {
     return ResponseEntity.ok(orderDTO);
   }
 
+  // Nhân viên: xác nhận đơn (status=1) hoặc hủy đơn (status=4, kèm lý do) khi chưa giao cho ĐVVC
   @PutMapping("/{id}")
   public ResponseEntity<OrderDTO> updateOrderStatus(
       @PathVariable("id") String orderId,
       @RequestParam Integer status,
+      @RequestParam(required = false) String reason,
       @RequestHeader(value = "Authorization", required = false) String authHeader) {
     String staffId = currentUserResolver.resolveUserId(authHeader);
-    OrderDTO updatedOrder = orderService.updateOrderStatus(orderId, status, staffId);
+    OrderDTO updatedOrder =
+        reason == null
+            ? orderService.updateOrderStatus(orderId, status, staffId)
+            : orderService.updateOrderStatus(orderId, status, staffId, reason);
     return ResponseEntity.ok(updatedOrder);
+  }
+
+  // Nhân viên duyệt / từ chối yêu cầu trả hàng của khách
+  @PostMapping("/{id}/return/approve")
+  public ResponseEntity<OrderDTO> approveReturn(
+      @PathVariable("id") String orderId,
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    return ResponseEntity.ok(
+        orderService.approveReturn(orderId, currentUserResolver.resolveUserId(authHeader)));
+  }
+
+  @PostMapping("/{id}/return/reject")
+  public ResponseEntity<OrderDTO> rejectReturn(
+      @PathVariable("id") String orderId,
+      @RequestBody(required = false) Map<String, String> body,
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    return ResponseEntity.ok(
+        orderService.rejectReturn(
+            orderId,
+            currentUserResolver.resolveUserId(authHeader),
+            body == null ? null : body.get("reason")));
   }
 
   // order cho customer
@@ -97,6 +123,46 @@ public class OrderController {
       @RequestBody OrderDTO orderDTO, @PathVariable String userId) {
     OrderDTO createdOrder = orderService.createOrder(orderDTO, userId);
     return ResponseEntity.ok(createdOrder);
+  }
+
+  // Khách tự hủy đơn (khi đơn còn chờ thanh toán / chờ xác nhận) - chỉ chủ đơn được hủy
+  @PostMapping("/user/{userId}/{orderCode}/cancel")
+  public ResponseEntity<?> cancelByCustomer(
+      @PathVariable String userId,
+      @PathVariable String orderCode,
+      @RequestBody(required = false) Map<String, String> body,
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    if (!userId.equals(currentUserResolver.resolveUserId(authHeader))) {
+      return forbidden();
+    }
+    return ResponseEntity.ok(
+        orderService.cancelByCustomer(userId, orderCode, body == null ? null : body.get("reason")));
+  }
+
+  // Khách yêu cầu trả hàng (trong thời hạn sau khi nhận hàng) - cửa hàng duyệt
+  @PostMapping("/user/{userId}/{orderCode}/return")
+  public ResponseEntity<?> requestReturn(
+      @PathVariable String userId,
+      @PathVariable String orderCode,
+      @RequestBody(required = false) Map<String, String> body,
+      @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    if (!userId.equals(currentUserResolver.resolveUserId(authHeader))) {
+      return forbidden();
+    }
+    return ResponseEntity.ok(
+        orderService.requestReturn(userId, orderCode, body == null ? null : body.get("reason")));
+  }
+
+  private static ResponseEntity<Map<String, Object>> forbidden() {
+    return ResponseEntity.status(403)
+        .body(
+            Map.of(
+                "status",
+                403,
+                "error",
+                "Forbidden",
+                "message",
+                "Bạn cần đăng nhập đúng tài khoản đặt đơn hàng này"));
   }
 
   @GetMapping("/user/{userId}/{orderCode}")

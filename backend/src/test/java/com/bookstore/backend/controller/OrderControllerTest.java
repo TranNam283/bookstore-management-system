@@ -233,4 +233,77 @@ class OrderControllerTest {
         .andExpect(jsonPath("$.totalSoldQuantity").value(200))
         .andExpect(jsonPath("$.todaySoldQuantity").value(50));
   }
+
+  // Khách hủy đơn: phải đăng nhập đúng tài khoản đặt đơn
+  @Test
+  @WithMockUser
+  void cancelByCustomer_otherAccount_shouldBeForbidden() throws Exception {
+    Mockito.when(currentUserResolver.resolveUserId("Bearer other")).thenReturn("user2");
+
+    mockMvc
+        .perform(
+            post("/api/order/user/{userId}/{code}/cancel", "user1", "ORD001")
+                .with(csrf())
+                .header("Authorization", "Bearer other")
+                .contentType("application/json")
+                .content("{\"reason\":\"Đổi ý\"}"))
+        .andExpect(status().isForbidden());
+    Mockito.verify(orderService, Mockito.never())
+        .cancelByCustomer(Mockito.any(), Mockito.any(), Mockito.any());
+  }
+
+  @Test
+  @WithMockUser
+  void cancelByCustomer_owner_shouldCancel() throws Exception {
+    Mockito.when(currentUserResolver.resolveUserId("Bearer mine")).thenReturn("user1");
+    orderDTO.setStatus(4);
+    orderDTO.setCancelledBy("CUSTOMER");
+    Mockito.when(orderService.cancelByCustomer("user1", "ORD001", "Đổi ý")).thenReturn(orderDTO);
+
+    mockMvc
+        .perform(
+            post("/api/order/user/{userId}/{code}/cancel", "user1", "ORD001")
+                .with(csrf())
+                .header("Authorization", "Bearer mine")
+                .contentType("application/json")
+                .content("{\"reason\":\"Đổi ý\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value(4))
+        .andExpect(jsonPath("$.cancelledBy").value("CUSTOMER"));
+  }
+
+  // Nhân viên bấm chuyển "Đang giao" -> 409 kèm lý do (trạng thái này do ĐVVC báo về)
+  @Test
+  @WithMockUser
+  void updateOrderStatus_rejectedTransition_shouldReturnConflict() throws Exception {
+    Mockito.when(orderService.updateOrderStatus("o1", 2, null))
+        .thenThrow(
+            new IllegalStateException("Trạng thái \"Đang giao\" do đơn vị vận chuyển cập nhật"));
+
+    mockMvc
+        .perform(put("/api/order/{id}", "o1").with(csrf()).param("status", "2"))
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.message").value("Trạng thái \"Đang giao\" do đơn vị vận chuyển cập nhật"));
+  }
+
+  // Khách yêu cầu trả hàng
+  @Test
+  @WithMockUser
+  void requestReturn_owner_shouldCallService() throws Exception {
+    Mockito.when(currentUserResolver.resolveUserId("Bearer mine")).thenReturn("user1");
+    orderDTO.setStatus(3);
+    orderDTO.setReturnStatus("REQUESTED");
+    Mockito.when(orderService.requestReturn("user1", "ORD001", "Sách lỗi")).thenReturn(orderDTO);
+
+    mockMvc
+        .perform(
+            post("/api/order/user/{userId}/{code}/return", "user1", "ORD001")
+                .with(csrf())
+                .header("Authorization", "Bearer mine")
+                .contentType("application/json")
+                .content("{\"reason\":\"Sách lỗi\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.returnStatus").value("REQUESTED"));
+  }
 }

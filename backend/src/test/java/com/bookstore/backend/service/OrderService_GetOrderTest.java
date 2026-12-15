@@ -175,7 +175,7 @@ class OrderService_GetOrderTest {
     Pageable pageable = PageRequest.of(0, 10, Sort.by("createdAt").descending());
     Page<Order> page = new PageImpl<>(List.of(order));
 
-    when(orderRepository.findByUserIdAndStatusGreaterThanEqual("u1", 0, pageable)).thenReturn(page);
+    when(orderRepository.findByUserId("u1", pageable)).thenReturn(page);
 
     Page<OrderDTO> result = orderService.getOrdersByUserAndStatus("u1", 1, 10, null);
 

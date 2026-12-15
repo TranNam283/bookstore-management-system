@@ -1,6 +1,6 @@
 # Hướng dẫn vẽ cơ sở dữ liệu ra giấy
 
-Cô yêu cầu **vẽ CSDL ra giấy trước khi demo**. Tài liệu này giúp bạn vẽ đủ 24 bảng, 38 khóa ngoại của database `bookstore_dev` (đã chạy tới migration V6) trên **một tờ A3 nằm ngang**, theo thứ tự dễ nhớ, và trả lời được các câu hỏi về thiết kế.
+Cô yêu cầu **vẽ CSDL ra giấy trước khi demo**. Tài liệu này giúp bạn vẽ đủ 26 bảng, 42 khóa ngoại của database `bookstore_dev` (đã chạy tới migration V8) trên **một tờ A3 nằm ngang**, theo thứ tự dễ nhớ, và trả lời được các câu hỏi về thiết kế.
 
 > Xem sơ đồ đầy đủ ở cuối file (mục 7, Mermaid). GitHub và VS Code (extension *Markdown Preview Mermaid Support*) tự vẽ thành hình, bạn nhìn theo để chép ra giấy.
 
@@ -44,12 +44,13 @@ Cô yêu cầu **vẽ CSDL ra giấy trước khi demo**. Tài liệu này giúp
 │  ③ BÁN HÀNG (giữa dưới)                         ④ KHO HÀNG (phải dưới / trái dưới)     │
 │   orders  orderdetail  payment                   supplier  import_receipt              │
 │   order_status_history                           import_receipt_detail                 │
+│   shipment  shipment_event                                                             │
 │                                                  export_receipt  export_receipt_detail │
 │                                                  stock_movement                        │
 └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Mẹo: đặt **`book` ở chính giữa tờ giấy**, vì có tới 9 bảng trỏ vào nó. Đặt **`user` ở góc trái**, vì 11 FK trỏ vào nó. `orders` nằm ngay dưới `book`.
+Mẹo: đặt **`book` ở chính giữa tờ giấy**, vì có tới 9 bảng trỏ vào nó. Đặt **`user` ở góc trái**, vì 12 FK trỏ vào nó. `orders` nằm ngay dưới `book`.
 
 ---
 
@@ -59,8 +60,8 @@ Mẹo: đặt **`book` ở chính giữa tờ giấy**, vì có tới 9 bảng t
    *"Sách thuộc 1 thể loại, 1 tác giả, 1 NXB, có nhiều ảnh."*
 2. **Người dùng**: `user` → `address`, `cart` → `cartitem` (nối `cartitem` với `book`)
    *"Khách có sổ địa chỉ, 1 giỏ hàng, giỏ có nhiều dòng sách."*
-3. **Bán hàng**: `orders` (FK `user_id` = khách, `staff_id` = nhân viên xác nhận) → `orderdetail` (FK `book_id`) → `payment`, `order_status_history`
-   *"Hóa đơn – chi tiết hóa đơn là main – sub form."*
+3. **Bán hàng**: `orders` (FK `user_id` = khách, `staff_id` = nhân viên xác nhận) → `orderdetail` (FK `book_id`) → `payment`, `order_status_history` → `shipment` (vận đơn, FK `order_id`) → `shipment_event`
+   *"Hóa đơn – chi tiết hóa đơn là main – sub form; giao hàng thì tạo vận đơn, đơn vị vận chuyển báo hành trình."*
 4. **Kho**: `supplier` → `import_receipt` → `import_receipt_detail`; `export_receipt` (FK `order_id`) → `export_receipt_detail`; `stock_movement` (thẻ kho)
    *"Nhập hàng làm tăng tồn, bán / xuất làm giảm tồn, mỗi lần thay đổi ghi 1 dòng thẻ kho."*
 5. **Khuyến mãi**: `promotion` + 2 bảng trung gian `promotion_category`, `promotion_book`; `voucher` → `voucher_usage`; thêm FK `orderdetail.promotion_id`, `orders.voucher_id`
@@ -68,7 +69,7 @@ Mẹo: đặt **`book` ở chính giữa tờ giấy**, vì có tới 9 bảng t
 
 ---
 
-## 4. Danh sách 24 bảng (ghi lên giấy)
+## 4. Danh sách 26 bảng (ghi lên giấy)
 
 PK của mọi bảng là `id` kiểu chuỗi UUID, trừ 2 bảng trung gian dùng khóa chính ghép.
 
@@ -95,10 +96,12 @@ PK của mọi bảng là `id` kiểu chuỗi UUID, trừ 2 bảng trung gian d�
 
 | Bảng | Cột chính | Ý nghĩa |
 |---|---|---|
-| `orders` | id, order_code (UNIQUE), **user_id** (khách), **staff_id** (NV xác nhận), **voucher_id**, voucher_code, status, paymethod, subtotal, discount_total, voucher_discount, total, confirmed_at, created_at | Hóa đơn (main) |
+| `orders` | id, order_code (UNIQUE), **user_id** (khách), **staff_id** (NV xác nhận), **voucher_id**, **order_promotion_id**, voucher_code, status, paymethod, subtotal, discount_total, order_discount, voucher_discount, total, confirmed_at, cancel_reason, cancelled_by, delivered_at, return_status, return_reason, created_at | Hóa đơn (main) |
 | `orderdetail` | id, **order_id**, **book_id**, **promotion_id**, quantity, price, discount, subtotal, discount_amount, line_total | Chi tiết hóa đơn (sub) – lưu **thành tiền từng dòng** |
 | `payment` | id, **order_id**, amount, paymethod, transaction_id, status | Giao dịch MoMo / hoàn tiền |
-| `order_status_history` | id, **order_id**, **staff_id**, from_status, to_status, note | Lịch sử xử lý hóa đơn |
+| `order_status_history` | id, **order_id**, **staff_id**, from_status, to_status, actor, note | Lịch sử xử lý hóa đơn (actor: khách / nhân viên / ĐVVC / cổng thanh toán / hệ thống) |
+| `shipment` | id, **order_id** (UNIQUE), **created_by** (NV bàn giao), tracking_code (UNIQUE), carrier, status, cod_amount, picked_up_at, delivered_at | Vận đơn giao cho đơn vị vận chuyển (V8) |
+| `shipment_event` | id, **shipment_id**, status, description, location, created_at | Hành trình vận đơn do ĐVVC báo về (V8) |
 
 Công thức cần nhớ:
 - `orderdetail.subtotal = quantity × price`
@@ -129,24 +132,25 @@ Công thức cần nhớ:
 
 ---
 
-## 5. Danh sách quan hệ (38 khóa ngoại)
+## 5. Danh sách quan hệ (42 khóa ngoại)
 
 | Bảng "1" | Bảng "n" (cột FK) | Đọc là |
 |---|---|---|
 | user | address (user_id), cart (user_id) | 1 khách có nhiều địa chỉ / 1 giỏ |
 | user | orders (**user_id**) | 1 khách đặt nhiều hóa đơn |
 | user | orders (**staff_id**) | 1 nhân viên xác nhận nhiều hóa đơn |
-| user | order_status_history, import_receipt, export_receipt, stock_movement (staff_id) | nhân viên thao tác chứng từ |
+| user | order_status_history, import_receipt, export_receipt, stock_movement (staff_id), shipment (created_by) | nhân viên thao tác chứng từ |
 | user | promotion (created_by), voucher (created_by), voucher_usage (user_id) | |
 | category / author / publisher | book | 1 thể loại / tác giả / NXB có nhiều sách |
 | book | imagebook, cartitem, orderdetail, import_receipt_detail, export_receipt_detail, stock_movement, promotion_book | |
 | cart | cartitem | |
-| orders | orderdetail, payment, order_status_history, export_receipt, voucher_usage | |
+| orders | orderdetail, payment, order_status_history, export_receipt, voucher_usage, shipment | |
+| shipment | shipment_event | 1 vận đơn có nhiều mốc hành trình |
 | supplier | import_receipt, export_receipt | |
 | publisher | import_receipt | |
 | import_receipt | import_receipt_detail | |
 | export_receipt | export_receipt_detail | |
-| promotion | promotion_category, promotion_book, orderdetail (promotion_id) | |
+| promotion | promotion_category, promotion_book, orderdetail (promotion_id), orders (order_promotion_id) | |
 | category | promotion_category | |
 | voucher | orders (voucher_id), voucher_usage | |
 
@@ -164,6 +168,7 @@ Công thức cần nhớ:
 **Quan hệ 1 – 1 trên thực tế:**
 - `orders` – `export_receipt` (SALE): mỗi hóa đơn có tối đa 1 phiếu xuất bán.
 - `orders` – `voucher_usage`: `order_id` UNIQUE, mỗi hóa đơn dùng tối đa 1 mã.
+- `orders` – `shipment`: `order_id` UNIQUE, mỗi hóa đơn có tối đa 1 vận đơn.
 
 **Hai quan hệ giữa cùng 2 bảng:** `user` – `orders` có 2 đường. `user_id` là **khách đặt hàng**, `staff_id` là **nhân viên xác nhận**. Trên giấy vẽ 2 đường riêng và ghi rõ tên.
 
@@ -195,7 +200,7 @@ Các bảng danh mục và chứng từ đạt **3NF**: mỗi cột phụ thuộ
 1 chương trình áp cho nhiều thể loại, 1 thể loại có thể nằm trong nhiều chương trình. Đây là quan hệ n – n, nên phải tách bảng trung gian, không lưu danh sách id vào một cột.
 
 **Ràng buộc nào đảm bảo dữ liệu đúng?**
-- `UNIQUE`: `email`, `order_code`, `promotion.code`, `voucher.code`, `voucher_usage.order_id`.
+- `UNIQUE`: `email`, `order_code`, `promotion.code`, `voucher.code`, `voucher_usage.order_id`, `shipment.order_id`, `shipment.tracking_code`.
 - `CHECK`: `end_at > start_at`, `discount_value > 0`, `0 ≤ used_count ≤ usage_limit`.
 - `FOREIGN KEY ... ON DELETE CASCADE / SET NULL`.
 
@@ -226,6 +231,10 @@ erDiagram
   orders ||--o{ payment : ""
   orders ||--o{ order_status_history : "lịch sử"
   user |o--o{ order_status_history : "nhân viên"
+  promotion |o--o{ orders : "KM hóa đơn"
+  orders ||--o| shipment : "vận đơn"
+  user |o--o{ shipment : "bàn giao"
+  shipment ||--o{ shipment_event : "hành trình"
 
   supplier ||--o{ import_receipt : "cung cấp"
   publisher |o--o{ import_receipt : ""
@@ -279,6 +288,21 @@ erDiagram
     double discount_total
     double voucher_discount
     double total
+    string cancelled_by
+    string return_status
+  }
+  shipment {
+    string id PK
+    string order_id FK "UK"
+    string tracking_code UK
+    string status
+    double cod_amount
+  }
+  shipment_event {
+    string id PK
+    string shipment_id FK
+    string status
+    datetime created_at
   }
   orderdetail {
     string id PK
@@ -363,11 +387,11 @@ Muốn xem bản đầy đủ mọi cột thì mở MySQL Workbench → **Databa
 
 ## 8. Checklist trước khi nộp bản vẽ
 
-- [ ] Đủ **24 bảng**, có tên bảng, PK, FK.
+- [ ] Đủ **26 bảng**, có tên bảng, PK, FK.
 - [ ] Đủ 5 cụm, `book` ở giữa, `user` ở góc.
 - [ ] Ghi **1 / n** ở hai đầu mọi đường nối.
 - [ ] `user` – `orders` có **2 đường** (khách / nhân viên).
 - [ ] 6 bảng trung gian n – n đều có (orderdetail, cartitem, import_receipt_detail, export_receipt_detail, promotion_category, promotion_book).
 - [ ] Ghi công thức tiền của `orderdetail` và `orders` ở góc giấy.
-- [ ] Đánh dấu UNIQUE: `email`, `order_code`, `promotion.code`, `voucher.code`, `voucher_usage.order_id`.
-- [ ] Tự đọc to một lượt: "khách đặt hóa đơn → hóa đơn gồm nhiều dòng sách → mỗi dòng có thể được giảm theo một chương trình khuyến mãi → cả hóa đơn có thể dùng một voucher → khi giao hàng thì lập phiếu xuất và ghi thẻ kho".
+- [ ] Đánh dấu UNIQUE: `email`, `order_code`, `promotion.code`, `voucher.code`, `voucher_usage.order_id`, `shipment.order_id`, `shipment.tracking_code`.
+- [ ] Tự đọc to một lượt: "khách đặt hóa đơn → hóa đơn gồm nhiều dòng sách → mỗi dòng có thể được giảm theo một chương trình khuyến mãi → cả hóa đơn có thể dùng một voucher → giao hàng thì tạo vận đơn, đơn vị vận chuyển lấy hàng thì lập phiếu xuất và ghi thẻ kho".

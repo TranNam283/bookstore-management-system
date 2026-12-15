@@ -92,6 +92,14 @@ export interface Order {
   confirmedAt?: string | null;
   history?: OrderStatusHistory[];
   exportReceiptCode?: string | null;
+  shipment?: Shipment | null; // vận đơn giao cho đơn vị vận chuyển
+  cancelReason?: string | null;
+  cancelledBy?: string | null; // CUSTOMER / STAFF / PAYMENT / SYSTEM
+  deliveredAt?: string | null;
+  returnStatus?: "REQUESTED" | "APPROVED" | "REJECTED" | null;
+  returnReason?: string | null;
+  returnRequestedAt?: string | null;
+  paymentExpiresAt?: string | null; // hạn thanh toán (đơn chờ thanh toán MoMo)
   createdAt: string;
 }
 
@@ -99,8 +107,39 @@ export interface OrderStatusHistory {
   fromStatus: number | null;
   toStatus: number;
   staffName?: string | null;
+  actor?: string | null; // CUSTOMER / STAFF / CARRIER / PAYMENT / SYSTEM
   note?: string | null;
   createdAt: string;
+}
+
+export interface ShipmentEvent {
+  status: string;
+  description?: string | null;
+  location?: string | null;
+  createdAt: string;
+}
+
+/** Vận đơn: cửa hàng bàn giao đơn cho đơn vị vận chuyển (bên thứ 3) */
+export interface Shipment {
+  carrier: string;
+  trackingCode: string;
+  status: string; // READY_TO_PICK / PICKED_UP / DELIVERING / DELIVERED / FAILED / CANCELLED
+  statusLabel: string;
+  codAmount: number;
+  createdByName?: string | null;
+  createdAt: string;
+  pickedUpAt?: string | null;
+  deliveredAt?: string | null;
+  nextStatuses: string[]; // các bước ĐVVC được báo tiếp
+  events: ShipmentEvent[];
+  // thông tin đơn (trang giả lập đơn vị vận chuyển)
+  orderCode?: string;
+  orderStatus?: number;
+  receiverName?: string;
+  receiverPhone?: string;
+  address?: string;
+  paymethod?: string;
+  totalQuantity?: number;
 }
 
 export interface ProductBuy {
@@ -166,7 +205,7 @@ export interface Cart {
 
 export type Ward = {
   name: string;
-  mergedFrom: string[];
+  mergedFrom?: string[];
 };
 
 export type Province = {

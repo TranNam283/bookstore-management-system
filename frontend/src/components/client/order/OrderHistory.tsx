@@ -5,21 +5,33 @@ import { CiCalendar } from "react-icons/ci";
 import useGetOrders from "../../../hooks/client/useGetOrders";
 import useGetCurrentUser from "../../../hooks/useGetCurrentUser";
 import Pagination from "../Pagination";
+import useCustomerOrderActions from "../../../hooks/client/useCustomerOrderActions";
+import { ORDER_STATUS } from "../../../utils/format";
+import type { Order } from "../../../types/type";
+
+// màu chữ trạng thái đơn trong danh sách của khách
+const STATUS_COLOR: Record<number, string> = {
+  [-1]: "text-amber-600",
+  3: "text-green-600",
+  4: "text-red-500",
+  5: "text-red-500",
+  6: "text-red-500",
+};
+
+const isPaymentOpen = (order: Order) =>
+  order.status === -1 && !!order.paymentExpiresAt && new Date(order.paymentExpiresAt).getTime() > Date.now();
 
 function OrderHistory() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user } = useGetCurrentUser("client");
-  const { orders, isLoading, totalItems, totalPages, currentPage } =
+  const { user, isLoading: isLoadingUser } = useGetCurrentUser("client");
+  const { orders, isLoading: isLoadingOrders, totalItems, totalPages, currentPage, mutate } =
     useGetOrders(user?.id || "");
+  const isLoading = isLoadingUser || isLoadingOrders;
+  const actions = useCustomerOrderActions(user?.id, () => mutate());
   const array = [
     { status: "", name: "Tất cả" },
-    { status: 0, name: "Chờ xác nhận" },
-    { status: 1, name: "Xác nhận" },
-    { status: 2, name: "Đang giao" },
-    { status: 3, name: "Giao thành công" },
-    { status: 4, name: "Đã hủy" },
-    { status: 5, name: "Trả hàng" },
+    ...[-1, 0, 1, 2, 3, 6, 4, 5].map((s) => ({ status: s, name: ORDER_STATUS[s] })),
   ];
 
   const handleStatusChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -64,36 +76,9 @@ function OrderHistory() {
                 <div className="flex justify-between flex-wrap gap-[10px]">
                   <h5 className="font-semibold">Order {order.orderCode}</h5>
 
-                  <p
-                    className={`font-medium ${
-                      order.status === 0
-                        ? "text-gray-500"
-                        : order.status === 1
-                        ? "text-gray-500"
-                        : order.status === 2
-                        ? "text-gray-500"
-                        : order.status === 3
-                        ? "text-green-600"
-                        : order.status === 4
-                        ? "text-red-500"
-                        : order.status === 5
-                        ? "text-red-500"
-                        : "text-gray-500"
-                    }`}
-                  >
-                    {order.status === 0
-                      ? "Chờ xác nhận"
-                      : order.status === 1
-                      ? "Xác nhận"
-                      : order.status === 2
-                      ? "Đang giao"
-                      : order.status === 3
-                      ? "Giao thành công"
-                      : order.status === 4
-                      ? "Đã hủy"
-                      : order.status === 5
-                      ? "Trả hàng"
-                      : ""}
+                  <p className={`font-medium ${STATUS_COLOR[order.status] ?? "text-gray-500"}`}>
+                    {ORDER_STATUS[order.status] ?? ""}
+                    {order.returnStatus === "REQUESTED" && " · Đang chờ duyệt trả hàng"}
                   </p>
                 </div>
 
@@ -162,12 +147,34 @@ function OrderHistory() {
                     Tổng tiền: {order.total.toLocaleString("vi-VN")}₫
                   </h5>
 
-                  <Link
-                    to={`/order/${order.orderCode}`}
-                    className="text-white text-[0.9rem] font-medium px-[10px] py-[6px] bg-[#C62028]"
-                  >
-                    Xem chi tiết
-                  </Link>
+                  <div className="flex flex-wrap gap-[8px]">
+                    {isPaymentOpen(order) && (
+                      <button
+                        type="button"
+                        disabled={actions.isLoading}
+                        onClick={() => actions.payAgain(order)}
+                        className="text-white text-[0.9rem] font-medium px-[10px] py-[6px] bg-[#A50064] disabled:opacity-50"
+                      >
+                        Thanh toán MoMo
+                      </button>
+                    )}
+                    {(order.status === -1 || order.status === 0) && (
+                      <button
+                        type="button"
+                        disabled={actions.isLoading}
+                        onClick={() => actions.cancelOrder(order)}
+                        className="text-[0.9rem] font-medium px-[10px] py-[6px] border border-gray-400 bg-white hover:bg-gray-50 disabled:opacity-50"
+                      >
+                        Hủy đơn
+                      </button>
+                    )}
+                    <Link
+                      to={`/order/${order.orderCode}`}
+                      className="text-white text-[0.9rem] font-medium px-[10px] py-[6px] bg-[#C62028]"
+                    >
+                      Xem chi tiết
+                    </Link>
+                  </div>
                 </div>
               </div>
             </div>

@@ -154,7 +154,9 @@ public class CustomerService {
               .orderCount(orders.size())
               .deliveredCount(delivered.size())
               .cancelledCount(
-                  orders.stream().filter(o -> o.getStatus() == 4 || o.getStatus() == 5).count())
+                  orders.stream()
+                      .filter(o -> o.getStatus() == 4 || o.getStatus() == 5 || o.getStatus() == 6)
+                      .count())
               .totalSpent(
                   delivered.stream()
                       .mapToDouble(o -> o.getTotal() == null ? 0 : o.getTotal())

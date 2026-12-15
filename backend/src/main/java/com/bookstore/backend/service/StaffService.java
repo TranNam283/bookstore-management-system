@@ -140,7 +140,7 @@ public class StaffService {
               .cancelledCount(
                   orders.stream()
                       .filter(o -> o.getStatus() != null)
-                      .filter(o -> o.getStatus() == 4 || o.getStatus() == 5)
+                      .filter(o -> o.getStatus() == 4 || o.getStatus() == 5 || o.getStatus() == 6)
                       .count())
               .revenue(delivered.stream().mapToDouble(o -> nz(o.getTotal())).sum())
               .importReceiptCount(imports.size())

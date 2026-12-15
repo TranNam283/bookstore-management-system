@@ -49,6 +49,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V5__vai_tro_nhan_vien.sql"
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V6__khuyen_mai_voucher.sql"
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V7__khuyen_mai_hoa_don.sql"
+mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V8__quy_trinh_don_hang.sql"
 ```
 
 | File | Nội dung |
@@ -59,6 +60,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 | V5 | Vai trò nhân viên (0 quản trị, 1 bán hàng, 2 kho), thêm tài khoản quản trị và nhân viên kho để demo |
 | V6 | Khuyến mãi (`promotion`, `promotion_category`, `promotion_book`), voucher (`voucher`, `voucher_usage`), `orders.voucher_*`, `orderdetail.promotion_id`; dữ liệu mẫu 4 chương trình, 5 voucher |
 | V7 | Khuyến mãi theo hóa đơn (`promotion.scope = ORDER`, `promotion.min_order_value`, `orders.order_promotion_id`, `orders.order_discount`); dữ liệu mẫu 2 chương trình HD-300K, HD-500K |
+| V8 | Quy trình đơn hàng: vận đơn (`shipment`, `shipment_event`), lý do / người hủy, ngày giao, yêu cầu trả hàng (`orders.cancel_reason`, `cancelled_by`, `delivered_at`, `return_*`), người đổi trạng thái (`order_status_history.actor`), trạng thái 6 "Giao thất bại"; bổ sung vận đơn cho đơn cũ. Xem `docs/QUY_TRINH_DON_HANG.md` |
 
 > PowerShell không hỗ trợ `mysql ... < file.sql`, vì vậy dùng `-e "source đường/dẫn.sql"` (đường dẫn dùng dấu `/`).
 
@@ -82,6 +84,21 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
    ```
 
    Trên máy này cổng 8080 đang bị chương trình khác (`AgentService`) chiếm nên backend chạy cổng **8082**.
+
+   Các biến tùy chọn cho quy trình đơn hàng (không khai báo thì dùng mặc định, xem `docs/QUY_TRINH_DON_HANG.md`):
+
+   ```properties
+   # simulator: cổng MoMo giả lập trên web (demo); sandbox: cổng test thật của MoMo
+   MOMO_MODE=simulator
+   # quá hạn chưa thanh toán MoMo (phút) thì hệ thống tự hủy đơn
+   PAYMENT_TIMEOUT_MINUTES=15
+   # số ngày khách được yêu cầu trả hàng sau khi nhận
+   ORDER_RETURN_DAYS=7
+   # khóa ký webhook với đơn vị vận chuyển
+   SHIPPING_WEBHOOK_SECRET=<chuỗi bí mật>
+   # bật trang đơn vị vận chuyển giả lập /carrier
+   SHIPPING_SIMULATOR_ENABLED=true
+   ```
 
 2. Chạy:
 
@@ -110,6 +127,8 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 
    - Trang khách hàng: http://localhost:5173
    - Trang quản trị: http://localhost:5173/admin/login
+   - Trang đơn vị vận chuyển (giả lập bên thứ 3): http://localhost:5173/carrier
+   - Cổng MoMo (giả lập): tự mở khi khách thanh toán MoMo (`/payment/momo-simulator`)
 
 ### 2.4. Tài khoản demo
 
@@ -118,7 +137,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 | 0 – Quản trị viên hệ thống | `quanly@bookstore.vn` | `123456` |
 | 1 – Nhân viên bán hàng | `lan.nguyen@bookstore.vn`, `minh.tran@bookstore.vn`, `hoa.le@bookstore.vn` | `123456` |
 | 2 – Nhân viên kho | `kho.pham@bookstore.vn` | `123456` |
-| 3 – Khách hàng (20 tài khoản mẫu) | ví dụ `minhanh.pham01@gmail.com` | `123456` |
+| 3 – Khách hàng (20 tài khoản mẫu) | ví dụ `   ` | `123456` |
 | 0 – Quản trị viên (tài khoản cũ của nhóm) | `admin456@gmail.com` | mật khẩu cũ của nhóm |
 
 Phân quyền trang quản trị:
@@ -150,7 +169,7 @@ mysqldump -u root -p --single-transaction --routines bookstore_dev --result-file
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/backup/bookstore_dev_YYYYMMDD.sql"
 ```
 
-Bản sao lưu trước khi nâng cấp: `db/backup/bookstore_dev_before_v2.sql`.
+Bản sao lưu trước mỗi lần nâng cấp: `db/backup/bookstore_dev_before_v2.sql` … `bookstore_dev_before_v8.sql`.
 
 ### 4.2. Mở database cho giảng viên xem (MySQL Workbench)
 
@@ -177,7 +196,10 @@ Các bảng/cột quan trọng để giải thích:
 | `export_receipt` | `type` | SALE (xuất bán theo hóa đơn), DAMAGED, RETURN_SUPPLIER, OTHER |
 | `export_receipt_detail` | `quantity`, `unit_price`, `line_total` | từng sách xuất |
 | `stock_movement` | `type`, `quantity_change`, `stock_after`, `ref_code` | **thẻ kho**: mỗi lần tồn kho thay đổi (nhập, bán, hủy/trả, xuất, điều chỉnh) |
-| `order_status_history` | `from_status`, `to_status`, `staff_id` | lịch sử xử lý hóa đơn: ai đổi trạng thái, lúc nào |
+| `order_status_history` | `from_status`, `to_status`, `staff_id`, `actor` | lịch sử xử lý hóa đơn: ai đổi trạng thái (khách / nhân viên / đơn vị vận chuyển / cổng thanh toán / hệ thống), lúc nào |
+| `orders` | `cancel_reason`, `cancelled_by`, `delivered_at`, `return_status`, `return_reason` | lý do và người hủy, ngày giao, yêu cầu trả hàng |
+| `shipment` | `tracking_code`, `status`, `cod_amount` | vận đơn giao cho đơn vị vận chuyển (1 hóa đơn – 1 vận đơn), tiền thu hộ |
+| `shipment_event` | `status`, `description`, `location`, `created_at` | hành trình vận đơn do đơn vị vận chuyển báo về |
 | View `vw_quarter_revenue`, `vw_staff_revenue`, `vw_monthly_profit`, `vw_inventory`, … | | thống kê viết sẵn bằng SQL để đối chiếu |
 
 ### 4.3. Khi giảng viên yêu cầu viết query
@@ -195,7 +217,7 @@ Các bảng/cột quan trọng để giải thích:
 | Tìm kiếm không query lại database | Tìm kiếm, sắp xếp, phân trang, thống kê đều chạy trên danh sách RAM; thêm/sửa dữ liệu thì danh sách liên quan tự nạp lại |
 | Tìm kiếm nâng cao >, <, =, ≥, ≤, <> + AND / OR / NOT | Khung **Tìm kiếm nâng cao** ở trang Đơn hàng, Sách, Khách hàng, Phiếu nhập, Khuyến mãi, Voucher (dạng form: mỗi tiêu chí một ô; code `frontend/src/utils/advancedSearch.ts` đổi thành điều kiện — chọn nhiều giá trị = OR, khoảng Từ – Đến = `>=` AND `<=`, ô chữ = contains, các ô nối bằng AND; backend `AdvancedFilter` xử lý `>, <, >=, <=, =, <>`, AND / OR / NOT). Ví dụ trang Hóa đơn: Thành phố = HCM + Hà Nội, Tổng tiền 1tr – 2tr = `(total >= 1000000 AND total <= 2000000) AND (city = 'Hồ Chí Minh' OR city = 'Hà Nội')` |
 | Giao diện tập trung dữ liệu | Bảng gọn, nhiều dòng (20/50/100), cột số căn phải, dòng tổng cuối bảng, bấm tiêu đề cột để sắp xếp |
-| Main–sub form hóa đơn | Trang **Đơn hàng**: danh sách bên trái, chi tiết bên phải; phím ↑/↓ để chuyển đơn; đổi trạng thái ngay tại chỗ. Trang **Phiếu nhập** cùng bố cục |
+| Main–sub form hóa đơn | Trang **Đơn hàng**: danh sách bên trái, chi tiết bên phải; phím ↑/↓ để chuyển đơn; xử lý đơn ngay tại chỗ theo đúng quy trình (xác nhận, tạo vận đơn, hủy, duyệt trả hàng). Trang **Phiếu nhập** cùng bố cục |
 | **Bảng thống kê đúng mẫu trên bảng** | **Báo cáo thống kê → Bảng thống kê theo mẫu**: a) tổng tiền từ ngày a đến ngày b; b) Thu – Chi – Lợi nhuận × Q1–Q4 + TC; c) nhân viên × năm; d) sản phẩm × quý (**top quý**, ô ★); tương tự khách hàng × quý / năm. SQL đối chiếu: `db/demo_queries.sql` mục 13 |
 | Đọc / ghi file Excel | **Xuất Excel** ở mỗi bảng thống kê, trang Hóa đơn (theo bộ lọc), Sách, Khách hàng; **Đọc từ file Excel** ở Lập phiếu nhập và **Nhập từ Excel** ở trang Sách (có file mẫu) – đọc được .xls và .xlsx |
 | Lập báo cáo → in ấn, xuất PDF | **Xem & in PDF** / **Tải PDF** ở mỗi bảng thống kê; **Xuất PDF** hóa đơn; **Xem & in PDF** phiếu nhập (font tiếng Việt nhúng sẵn) |
@@ -211,9 +233,10 @@ Các bảng/cột quan trọng để giải thích:
 | Lưu thành tiền từng dòng | Bảng `orderdetail` (`subtotal`, `discount_amount`, `line_total`) |
 | Biểu đồ | Recharts trong trang Báo cáo thống kê và Tổng quan |
 | Quản lý nhập hàng | **Kho hàng → Nhập hàng**: phiếu nhập theo nhà cung cấp, chi tiết từng sách, hủy phiếu (trừ lại tồn kho) |
-| Quản lý xuất hàng | **Kho hàng → Xuất hàng**: phiếu xuất bán tự lập khi hóa đơn chuyển “Đang giao”; lập phiếu xuất hư hỏng / trả nhà cung cấp / khác |
+| Quản lý xuất hàng | **Kho hàng → Xuất hàng**: phiếu xuất bán tự lập khi đơn vị vận chuyển lấy hàng (hóa đơn sang “Đang giao”); lập phiếu xuất hư hỏng / trả nhà cung cấp / khác |
 | Tồn kho | **Kho hàng → Tồn kho & thẻ kho**: tồn từng sách, cảnh báo sắp hết, thẻ kho chi tiết; tab **Báo cáo nhập – xuất – tồn** theo khoảng ngày, xuất Excel (CSV) |
 | Nhà cung cấp | **Kho hàng → Nhà cung cấp**: thêm / sửa / ngừng hợp tác, số phiếu và tổng tiền đã nhập |
+| Quy trình đơn hàng như web bán hàng thật | Khách tự hủy khi chờ xác nhận, yêu cầu trả hàng trong 7 ngày; nhân viên xác nhận → tạo vận đơn; “Đang giao / Giao thành công / Giao thất bại” do **đơn vị vận chuyển** báo về qua webhook (trang giả lập `/carrier`); MoMo qua **cổng giả lập**, quá 15 phút chưa trả tự hủy. Chi tiết và kịch bản demo: **`docs/QUY_TRINH_DON_HANG.md`** |
 | Hóa đơn chi tiết | Trang **Hóa đơn**: từng món (SL × đơn giá − giảm = thành tiền), phiếu xuất kho, **lịch sử xử lý**, nút **In hóa đơn** |
 | Khách hàng | Trang **Khách hàng**: tổng số khách, đang hoạt động / bị chặn, khách mới; mỗi khách có SĐT, địa chỉ, ngày tạo tài khoản, tổng đơn, đơn thành công / hủy, tổng chi tiêu. Bấm 1 khách → từng hóa đơn đã mua (bấm hóa đơn xem từng món) và **nhân viên xử lý hóa đơn** |
 | Nhân viên | Trang **Nhân viên**: tổng nhân sự, số người theo **vai trò**; mỗi nhân viên có số hóa đơn xử lý, doanh thu, phiếu nhập / xuất. Bấm 1 nhân viên → hóa đơn đã xử lý, phiếu nhập, phiếu xuất |
@@ -222,12 +245,12 @@ Các bảng/cột quan trọng để giải thích:
 
 **Nếu sửa trực tiếp trong database** (Workbench) thì web vẫn hiện số cũ tối đa 10 phút, vì đó là cơ chế phiên RAM theo yêu cầu. Bấm **Làm mới dữ liệu** để đọc lại ngay.
 
-Tài liệu ôn tập: **`docs/VE_CSDL.md`** (vẽ CSDL ra giấy) và **`docs/ON_TAP_VAN_DAP.md`** (kịch bản demo, code ở đâu, câu hỏi thường gặp, bài luyện code lại thống kê).
+Tài liệu ôn tập: **`docs/VE_CSDL.md`** (vẽ CSDL ra giấy), **`docs/QUY_TRINH_DON_HANG.md`** (quy trình đơn hàng, thanh toán, vận chuyển) và **`docs/ON_TAP_VAN_DAP.md`** (kịch bản demo, code ở đâu, câu hỏi thường gặp, bài luyện code lại thống kê).
 
 ## 6. Kiểm thử
 
 ```powershell
-cd backend;  .\mvnw.cmd spotless:apply; .\mvnw.cmd test     # 474 test
+cd backend;  .\mvnw.cmd spotless:apply; .\mvnw.cmd test     # 535 test
 cd frontend; npm run lint; npm run build
 ```
 

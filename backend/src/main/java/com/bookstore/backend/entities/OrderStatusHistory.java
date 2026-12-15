@@ -34,6 +34,10 @@ public class OrderStatusHistory {
   @JoinColumn(name = "staffId")
   private User staff;
 
+  // người thực hiện: CUSTOMER / STAFF / CARRIER / PAYMENT / SYSTEM
+  @Column(length = 20)
+  private String actor;
+
   @Column(length = 255)
   private String note;
 
