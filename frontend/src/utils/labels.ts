@@ -80,6 +80,33 @@ export const ORDER_STATUS_TONE: Record<number, Tone> = {
   3: "green",
   4: "red",
   5: "orange",
+  6: "red",
+};
+
+// Ai chuyển trạng thái hóa đơn (cột order_status_history.actor)
+export const ORDER_ACTOR: Record<string, { label: string; tone: Tone }> = {
+  CUSTOMER: { label: "Khách hàng", tone: "teal" },
+  STAFF: { label: "Nhân viên", tone: "blue" },
+  CARRIER: { label: "Đơn vị vận chuyển", tone: "indigo" },
+  PAYMENT: { label: "Cổng thanh toán", tone: "green" },
+  SYSTEM: { label: "Hệ thống", tone: "gray" },
+};
+
+// Trạng thái vận đơn do đơn vị vận chuyển báo về
+export const SHIPMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
+  READY_TO_PICK: { label: "Chờ lấy hàng", tone: "amber" },
+  PICKED_UP: { label: "Đã lấy hàng", tone: "blue" },
+  DELIVERING: { label: "Đang giao", tone: "indigo" },
+  DELIVERED: { label: "Giao thành công", tone: "green" },
+  FAILED: { label: "Giao thất bại", tone: "red" },
+  CANCELLED: { label: "Đã hủy vận đơn", tone: "gray" },
+};
+
+// Yêu cầu trả hàng của khách
+export const RETURN_STATUS: Record<string, { label: string; tone: Tone }> = {
+  REQUESTED: { label: "Khách yêu cầu trả hàng - chờ duyệt", tone: "amber" },
+  APPROVED: { label: "Đã duyệt trả hàng", tone: "orange" },
+  REJECTED: { label: "Từ chối trả hàng", tone: "gray" },
 };
 
 export const TONE_CLASS: Record<Tone, string> = {

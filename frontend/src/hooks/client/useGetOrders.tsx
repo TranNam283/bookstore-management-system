@@ -21,9 +21,10 @@ export default function useGetOrders(userId: string) {
   if (page) query.set("page", page.toString());
   if (status) query.set("status", status.toString());
 
-  const url = `${
-    import.meta.env.VITE_BACKEND_URL
-  }/api/order/user/${userId}?${query.toString()}`;
+  // Chưa biết người dùng (đang tải) thì chưa gọi API, tránh gọi nhầm /api/order/user/?page=1
+  const url = userId
+    ? `${import.meta.env.VITE_BACKEND_URL}/api/order/user/${userId}?${query.toString()}`
+    : null;
 
   const { data, error, isLoading, mutate } = useSWR<ResponseType>(
     url,

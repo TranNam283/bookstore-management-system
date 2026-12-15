@@ -242,6 +242,7 @@ public class ExportReceiptService {
     }
     receipt.recalculateTotals();
     exportReceiptRepository.save(receipt);
+    order.setExportReceipt(receipt); // giữ 2 phía quan hệ 1-1 khớp nhau trong cùng transaction
     cacheRegistry.invalidate(CacheNames.EXPORT_RECEIPTS);
   }
 

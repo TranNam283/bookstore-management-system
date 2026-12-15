@@ -1,33 +1,44 @@
 package com.bookstore.backend.service;
 
-import com.bookstore.backend.cache.CacheNames;
-import com.bookstore.backend.cache.DataCacheRegistry;
 import com.bookstore.backend.dto.MomoRequest;
 import com.bookstore.backend.dto.MomoResponse;
 import com.bookstore.backend.dto.OrderDTO;
-import com.bookstore.backend.entities.Book;
-import com.bookstore.backend.entities.Cart;
-import com.bookstore.backend.entities.Order;
-import com.bookstore.backend.entities.OrderDetail;
-import com.bookstore.backend.entities.Payment;
-import com.bookstore.backend.repository.BookRepository;
-import com.bookstore.backend.repository.CartRepository;
-import com.bookstore.backend.repository.OrderRepository;
-import com.bookstore.backend.repository.PaymentRepository;
-import jakarta.persistence.EntityNotFoundException;
+import com.bookstore.backend.utils.HmacUtils;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-import org.apache.commons.codec.binary.Hex;
+import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
 
+/**
+ * Cổng thanh toán MoMo (bên thứ 3). Lớp này chỉ làm việc với MoMo: tạo yêu cầu thanh toán, kiểm tra
+ * chữ ký kết quả, hoàn tiền. Việc cập nhật hóa đơn nằm ở {@link OrderService#handleMomoResult}.
+ *
+ * <p>Hai chế độ ({@code momo.mode}):
+ *
+ * <ul>
+ *   <li>{@code simulator} (mặc định khi chạy local): mã QR của môi trường thử nghiệm MoMo chỉ quét
+ *       được bằng app MoMo bản thử nghiệm, và MoMo không gọi IPN về được {@code localhost}, nên đơn
+ *       sẽ đứng mãi ở "Chờ thanh toán". Ở chế độ này khách được chuyển tới trang thanh toán giả
+ *       lập; trang đó đóng vai MoMo, tạo kết quả có chữ ký HMAC hợp lệ và đi qua đúng hàm xử lý kết
+ *       quả như MoMo thật.
+ *   <li>{@code sandbox}: gọi môi trường thử nghiệm thật của MoMo (test-payment.momo.vn).
+ * </ul>
+ */
 @Service
 public class MomoService {
+
+  public static final String MODE_SIMULATOR = "simulator";
+  public static final String MODE_SANDBOX = "sandbox";
+
+  // mã lỗi MoMo dùng khi giả lập: 0 thành công, 1006 khách từ chối / hủy giao dịch
+  public static final String RESULT_SUCCESS = "0";
+  public static final String RESULT_USER_DECLINED = "1006";
 
   @Value("${momo.partnercode}")
   private String partnerCode;
@@ -50,39 +61,65 @@ public class MomoService {
   @Value("${momo.refund-url}")
   private String refundUrl;
 
-  private final OrderRepository orderRepository;
-  private final CartRepository cartRepository;
-  private final BookRepository bookRepository;
-  private final PaymentRepository paymentRepository;
-  private final DataCacheRegistry cacheRegistry;
-  private final StockService stockService;
-  private final VoucherService voucherService;
-  private final RestTemplate restTemplate = new RestTemplate();
+  @Value("${momo.mode:simulator}")
+  private String mode = MODE_SIMULATOR;
 
-  public MomoService(
-      OrderRepository orderRepository,
-      CartRepository cartRepository,
-      BookRepository bookRepository,
-      PaymentRepository paymentRepository,
-      DataCacheRegistry cacheRegistry,
-      StockService stockService,
-      VoucherService voucherService) {
-    this.orderRepository = orderRepository;
-    this.cartRepository = cartRepository;
-    this.bookRepository = bookRepository;
-    this.paymentRepository = paymentRepository;
-    this.cacheRegistry = cacheRegistry;
-    this.stockService = stockService;
-    this.voucherService = voucherService;
+  @Value("${frontend.url:http://localhost:5173}")
+  private String frontendUrl = "http://localhost:5173";
+
+  private final RestTemplate restTemplate;
+
+  public MomoService() {
+    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+    factory.setConnectTimeout(10_000);
+    factory.setReadTimeout(15_000);
+    this.restTemplate = new RestTemplate(factory);
   }
 
-  public MomoResponse createPayment(OrderDTO orderDTO) throws Exception {
-    String requestId = UUID.randomUUID().toString();
-    String orderId = orderDTO.getOrderCode();
-    String amount = String.valueOf(orderDTO.getTotal().intValue());
-    String orderInfo = "Payment order " + orderId;
-    String extraData = "";
+  public boolean isSimulator() {
+    return !MODE_SANDBOX.equalsIgnoreCase(mode);
+  }
 
+  public String getMode() {
+    return isSimulator() ? MODE_SIMULATOR : MODE_SANDBOX;
+  }
+
+  /** Mã đơn của cửa hàng từ orderId gửi MoMo ("ABC123_1734000000000" -> "ABC123"). */
+  public static String orderCodeOf(String momoOrderId) {
+    if (momoOrderId == null) {
+      return null;
+    }
+    int cut = momoOrderId.indexOf('_');
+    return cut < 0 ? momoOrderId : momoOrderId.substring(0, cut);
+  }
+
+  /**
+   * Tạo yêu cầu thanh toán, trả về payUrl để chuyển khách sang trang thanh toán. Mỗi lần thanh toán
+   * dùng một orderId riêng (mã đơn + thời điểm) vì MoMo không nhận lại orderId đã dùng, nhờ đó
+   * khách thanh toán lại được khi lần trước thất bại.
+   */
+  public MomoResponse createPayment(OrderDTO order) {
+    String orderId = order.getOrderCode() + "_" + System.currentTimeMillis();
+    long amount = Math.round(order.getTotal() == null ? 0 : order.getTotal());
+
+    if (isSimulator()) {
+      String payUrl =
+          frontendUrl
+              + "/payment/momo-simulator?orderCode="
+              + encode(order.getOrderCode())
+              + "&orderId="
+              + encode(orderId);
+      return MomoResponse.builder()
+          .payUrl(payUrl)
+          .orderId(orderId)
+          .resultCode(0)
+          .message("Cổng thanh toán giả lập (môi trường phát triển)")
+          .build();
+    }
+
+    String requestId = UUID.randomUUID().toString();
+    String orderInfo = "Thanh toan don hang " + order.getOrderCode();
+    String extraData = "";
     String rawSignature =
         "accessKey="
             + accessKey
@@ -104,122 +141,125 @@ public class MomoService {
             + requestId
             + "&requestType=captureWallet";
 
-    // Tạo chữ ký HMAC SHA256
-    String signature = HmacSHA256(rawSignature, secretKey);
-
     MomoRequest request =
         MomoRequest.builder()
             .partnerCode(partnerCode)
             .accessKey(accessKey)
             .requestId(requestId)
-            .amount(amount)
+            .amount(String.valueOf(amount))
             .orderId(orderId)
             .orderInfo(orderInfo)
             .redirectUrl(redirectUrl)
             .ipnUrl(ipnUrl)
             .extraData(extraData)
             .requestType("captureWallet")
-            .lang("en")
-            .signature(signature)
+            .lang("vi")
+            .signature(HmacUtils.hmacSha256Hex(rawSignature, secretKey))
             .build();
 
     MomoResponse response = restTemplate.postForObject(momoUrl, request, MomoResponse.class);
-
+    if (response == null || response.getResultCode() != 0 || response.getPayUrl() == null) {
+      throw new IllegalStateException(
+          "MoMo không tạo được yêu cầu thanh toán"
+              + (response != null && response.getMessage() != null
+                  ? ": " + response.getMessage()
+                  : ""));
+    }
     return response;
   }
 
-  @Transactional
-  public boolean handleSuccessfulPayment(Map<String, Object> payload) throws Exception {
-    String orderId = (String) payload.get("orderId"); // orderCode
-
-    Order order =
-        orderRepository
-            .findByOrderCode(orderId)
-            .orElseThrow(() -> new EntityNotFoundException("Đơn hàng không tìm thấy"));
-
-    if (order.getStatus() != -1) return true;
-
-    boolean enoughStock = true;
-
-    // Kiểm tra tồn kho từng sản phẩm
-    for (OrderDetail detail : order.getItems()) {
-      Book book = detail.getBook();
-      if (detail.getQuantity() > book.getStock()) {
-        enoughStock = false;
-        break;
-      }
-    }
-
-    if (enoughStock) {
-      // Còn hàng → cập nhật status = 0 và trừ tồn kho
-      for (OrderDetail detail : order.getItems()) {
-        Book book = detail.getBook();
-        book.setStock(book.getStock() - detail.getQuantity());
-        bookRepository.save(book);
-      }
-      order.setStatus(0);
-      order.addHistory(-1, 0, null, "Thanh toán MoMo thành công");
-      orderRepository.save(order);
-      for (OrderDetail detail : order.getItems()) {
-        stockService.record(
-            detail.getBook(),
-            -detail.getQuantity(),
-            StockService.SALE,
-            "ORDER",
-            order.getId(),
-            order.getOrderCode(),
-            null,
-            "Bán hàng (MoMo)");
-      }
-      cacheRegistry.invalidate(CacheNames.ORDERS, CacheNames.BOOKS);
-
-      paymentRepository.save(
-          Payment.builder()
-              .order(order)
-              .paymethod("momo")
-              .amount(order.getTotal())
-              .transactionId(String.valueOf(payload.get("transId")))
-              .status(1)
-              .build());
-
-      Cart cart = cartRepository.findByUserId(order.getUser().getId()).orElse(null);
-      if (cart != null) {
-        cartRepository.delete(cart);
-      }
-
-      return true;
-
-    } else {
-      // Hết hàng → hoàn tiền và xóa đơn hàng
-      payload.put("amount", order.getTotal().intValue());
-      refundPayment(payload);
-
-      // Xóa order (hoàn lượt voucher nếu đơn có dùng mã)
-      voucherService.release(order.getId());
-      orderRepository.delete(order);
-      cacheRegistry.invalidate(CacheNames.ORDERS);
-
-      return false;
-    }
+  /**
+   * Chuỗi ký của kết quả thanh toán (IPN và redirect) theo MoMo v2: các khóa xếp theo a-z. Đối
+   * chiếu mã mẫu chính thức github.com/momo-wallet/payment (php/PayMoMo/ipn_momo.php).
+   */
+  private String resultRawSignature(Map<String, String> p) {
+    return "accessKey="
+        + accessKey
+        + "&amount="
+        + value(p, "amount")
+        + "&extraData="
+        + value(p, "extraData")
+        + "&message="
+        + value(p, "message")
+        + "&orderId="
+        + value(p, "orderId")
+        + "&orderInfo="
+        + value(p, "orderInfo")
+        + "&orderType="
+        + value(p, "orderType")
+        + "&partnerCode="
+        + value(p, "partnerCode")
+        + "&payType="
+        + value(p, "payType")
+        + "&requestId="
+        + value(p, "requestId")
+        + "&responseTime="
+        + value(p, "responseTime")
+        + "&resultCode="
+        + value(p, "resultCode")
+        + "&transId="
+        + value(p, "transId");
   }
 
-  public void refundPayment(Map<String, Object> payload) throws Exception {
-    String transId = String.valueOf(payload.get("transId"));
-    String amount = String.valueOf(payload.get("amount"));
-    String originalOrderId = String.valueOf(payload.get("orderId"));
+  /** Kết quả thanh toán có đúng do MoMo ký (bằng khóa bí mật của cửa hàng) không. */
+  public boolean verifySignature(Map<String, String> params) {
+    if (params == null || params.get("signature") == null) {
+      return false;
+    }
+    String expected = HmacUtils.hmacSha256Hex(resultRawSignature(params), secretKey);
+    return HmacUtils.matches(expected, params.get("signature"));
+  }
 
-    String refundOrderId = originalOrderId + "_REFUND_" + System.currentTimeMillis();
+  /**
+   * Trang thanh toán giả lập đóng vai MoMo: tạo kết quả thanh toán giống hệt MoMo gửi về (kèm chữ
+   * ký). Kết quả này đi qua đúng hàm kiểm tra chữ ký + cập nhật hóa đơn như MoMo thật.
+   */
+  public Map<String, String> simulateResult(String orderCode, long amount, boolean success) {
+    if (!isSimulator()) {
+      throw new IllegalStateException(
+          "Chỉ dùng cổng thanh toán giả lập ở chế độ momo.mode=simulator");
+    }
+    Map<String, String> p = new LinkedHashMap<>();
+    p.put("partnerCode", partnerCode);
+    p.put("orderId", orderCode + "_" + System.currentTimeMillis());
+    p.put("requestId", UUID.randomUUID().toString());
+    p.put("amount", String.valueOf(amount));
+    p.put("orderInfo", "Thanh toan don hang " + orderCode);
+    p.put("orderType", "momo_wallet");
+    p.put(
+        "transId",
+        success
+            ? String.valueOf(ThreadLocalRandom.current().nextLong(1_000_000_000L, 9_999_999_999L))
+            : "0");
+    p.put("resultCode", success ? RESULT_SUCCESS : RESULT_USER_DECLINED);
+    p.put("message", success ? "Thanh toán thành công." : "Giao dịch bị từ chối bởi người dùng.");
+    p.put("payType", "qr");
+    p.put("responseTime", String.valueOf(System.currentTimeMillis()));
+    p.put("extraData", "");
+    p.put("signature", HmacUtils.hmacSha256Hex(resultRawSignature(p), secretKey));
+    return p;
+  }
+
+  /**
+   * Hoàn tiền một giao dịch MoMo. Chế độ giả lập: không gọi MoMo, trả về mã hoàn tiền giả lập.
+   *
+   * @return mã giao dịch hoàn tiền
+   */
+  public String refund(String orderCode, String transId, double amount, String description) {
+    if (isSimulator()) {
+      return "SIM-REFUND-" + System.currentTimeMillis();
+    }
+    String refundOrderId = orderCode + "_REFUND_" + System.currentTimeMillis();
     String requestId = UUID.randomUUID().toString();
-    String description =
-        "Hoàn tiền do một hoặc nhiều sản phẩm trong đơn hàng của bạn không đủ số lượng sách đã mua";
-
+    String amountText = String.valueOf(Math.round(amount));
+    String desc = description == null ? "Hoan tien don hang " + orderCode : description;
     String rawSignature =
         "accessKey="
             + accessKey
             + "&amount="
-            + amount
+            + amountText
             + "&description="
-            + description
+            + desc
             + "&orderId="
             + refundOrderId
             + "&partnerCode="
@@ -229,70 +269,32 @@ public class MomoService {
             + "&transId="
             + transId;
 
-    String signature = HmacSHA256(rawSignature, secretKey);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("partnerCode", partnerCode);
+    body.put("accessKey", accessKey);
+    body.put("requestId", requestId);
+    body.put("amount", amountText);
+    body.put("orderId", refundOrderId);
+    body.put("transId", transId);
+    body.put("lang", "vi");
+    body.put("description", desc);
+    body.put("signature", HmacUtils.hmacSha256Hex(rawSignature, secretKey));
 
-    Map<String, Object> requestBody =
-        Map.of(
-            "partnerCode", partnerCode,
-            "accessKey", accessKey,
-            "requestId", requestId,
-            "amount", amount,
-            "orderId", refundOrderId,
-            "transId", transId,
-            "lang", "en",
-            "description", description,
-            "signature", signature);
-
-    Map<String, Object> response = restTemplate.postForObject(refundUrl, requestBody, Map.class);
-
-    if (response != null && !"0".equals(String.valueOf(response.get("resultCode")))) {
-      throw new IllegalStateException("Hoàn tiền Momo thất bại " + response);
+    @SuppressWarnings("unchecked")
+    Map<String, Object> response = restTemplate.postForObject(refundUrl, body, Map.class);
+    if (response == null || !"0".equals(String.valueOf(response.get("resultCode")))) {
+      throw new IllegalStateException(
+          "Hoàn tiền MoMo thất bại" + (response != null ? ": " + response.get("message") : ""));
     }
+    return refundOrderId;
   }
 
-  private String HmacSHA256(String data, String key) throws Exception {
-    Mac sha256_HMAC = Mac.getInstance("HmacSHA256");
-    SecretKeySpec secret_key =
-        new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-    sha256_HMAC.init(secret_key);
-    byte[] hash = sha256_HMAC.doFinal(data.getBytes(StandardCharsets.UTF_8));
-    return Hex.encodeHexString(hash);
+  private static String value(Map<String, String> p, String key) {
+    String v = p.get(key);
+    return v == null ? "" : v;
   }
 
-  public boolean validateSignature(Map<String, Object> payload) throws Exception {
-    String orderId = (String) payload.get("orderId");
-    String resultCode = String.valueOf(payload.get("resultCode"));
-    String transId = String.valueOf(payload.get("transId"));
-
-    String rawSignature =
-        "partnerCode="
-            + partnerCode
-            + "&accessKey="
-            + accessKey
-            + "&requestId="
-            + payload.get("requestId")
-            + "&amount="
-            + payload.get("amount")
-            + "&orderId="
-            + orderId
-            + "&orderInfo="
-            + payload.get("orderInfo")
-            + "&orderType="
-            + payload.get("orderType")
-            + "&transId="
-            + transId
-            + "&resultCode="
-            + resultCode
-            + "&message="
-            + payload.get("message")
-            + "&responseTime="
-            + payload.get("responseTime")
-            + "&extraData="
-            + payload.get("extraData");
-
-    String checkSignature = HmacSHA256(rawSignature, secretKey);
-    String signature = (String) payload.get("signature");
-
-    return checkSignature.equals(signature);
+  private static String encode(String value) {
+    return URLEncoder.encode(value, StandardCharsets.UTF_8);
   }
 }

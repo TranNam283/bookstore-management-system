@@ -123,12 +123,40 @@ public class Order {
   @OrderBy("createdAt ASC")
   private List<OrderStatusHistory> history = new ArrayList<>();
 
-  // Phiếu xuất kho bán hàng (tạo khi đơn chuyển sang Đang giao)
+  // Phiếu xuất kho bán hàng (tạo khi đơn vị vận chuyển lấy hàng -> Đang giao)
   @OneToOne(mappedBy = "order", fetch = FetchType.LAZY)
   private ExportReceipt exportReceipt;
 
+  // Vận đơn giao cho đơn vị vận chuyển (tạo khi nhân viên bàn giao đơn đã xác nhận)
+  @OneToOne(mappedBy = "order", fetch = FetchType.LAZY)
+  private Shipment shipment;
+
+  // Hủy đơn: lý do và ai hủy (CUSTOMER / STAFF / PAYMENT / SYSTEM)
+  @Column(length = 255)
+  private String cancelReason;
+
+  @Column(length = 20)
+  private String cancelledBy;
+
+  // Thời điểm giao thành công (mốc tính hạn yêu cầu trả hàng)
+  private LocalDateTime deliveredAt;
+
+  // Yêu cầu trả hàng của khách: REQUESTED (chờ duyệt) / APPROVED / REJECTED
+  @Column(length = 20)
+  private String returnStatus;
+
+  @Column(length = 255)
+  private String returnReason;
+
+  private LocalDateTime returnRequestedAt;
+
   /** Ghi một dòng lịch sử trạng thái. */
   public void addHistory(Integer from, Integer to, User staff, String note) {
+    addHistory(from, to, staff, note, staff != null ? "STAFF" : null);
+  }
+
+  /** Ghi một dòng lịch sử trạng thái kèm người thực hiện (khách, nhân viên, ĐVVC, ...). */
+  public void addHistory(Integer from, Integer to, User staff, String note, String actor) {
     if (history == null) {
       history = new ArrayList<>();
     }
@@ -138,6 +166,7 @@ public class Order {
             .fromStatus(from)
             .toStatus(to)
             .staff(staff)
+            .actor(actor)
             .note(note)
             .createdAt(LocalDateTime.now())
             .build());

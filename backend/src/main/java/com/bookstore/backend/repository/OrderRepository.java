@@ -24,6 +24,9 @@ public interface OrderRepository extends JpaRepository<Order, String> {
 
   Page<Order> findByUserIdAndStatusGreaterThanEqual(String userId, int status, Pageable pageable);
 
+  // tất cả đơn của khách (kể cả đơn chờ thanh toán để khách thanh toán lại / hủy)
+  Page<Order> findByUserId(String userId, Pageable pageable);
+
   Page<Order> findByStatus(Integer status, Pageable pageable);
 
   Optional<Order> findByOrderCode(String orderCode);

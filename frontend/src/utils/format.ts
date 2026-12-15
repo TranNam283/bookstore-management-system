@@ -42,9 +42,10 @@ export const toISODate = (date: Date) => {
 export const ORDER_STATUS: Record<number, string> = {
   [-1]: "Chờ thanh toán",
   0: "Chờ xác nhận",
-  1: "Xác nhận",
+  1: "Đã xác nhận",
   2: "Đang giao",
   3: "Giao thành công",
   4: "Đã hủy",
   5: "Trả hàng",
+  6: "Giao thất bại",
 };

@@ -17,4 +17,10 @@ public interface PaymentRepository extends JpaRepository<Payment, String> {
       String orderCode, Integer status, Pageable pageable);
 
   Optional<Payment> findFirstByOrder_OrderCode(String orderCode);
+
+  // giao dịch gần nhất của đơn theo trạng thái (1 = thanh toán thành công, 0 = hoàn tiền)
+  Optional<Payment> findFirstByOrder_IdAndStatusOrderByCreatedAtDesc(
+      String orderId, Integer status);
+
+  boolean existsByOrder_IdAndStatus(String orderId, Integer status);
 }

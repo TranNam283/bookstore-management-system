@@ -23,7 +23,7 @@
 - [ ] Đăng nhập **`quanly@bookstore.vn` / `123456`** (quản trị). Mở sẵn một tab trình duyệt khác với tài khoản khách `minhanh.pham01@gmail.com` / `123456` để demo voucher ở trang thanh toán.
 - [ ] Mở sẵn MySQL Workbench, kết nối `bookstore_dev`, mở file `db/demo_queries.sql` (mục 12, 13 là khuyến mãi và bảng thống kê đúng mẫu).
 - [ ] Mở VS Code ở 4 file: `BE/service/InvoiceStatisticsService.java`, `BE/utils/AdvancedFilter.java`, `BE/cache/ListCache.java`, `BE/service/VoucherService.java`.
-- [ ] Bản vẽ CSDL trên giấy (24 bảng).
+- [ ] Bản vẽ CSDL trên giấy (26 bảng).
 - [ ] Kiểm tra console backend đang bật `show-sql`, để chứng minh khi tìm kiếm không có câu `select` mới.
 
 ---
@@ -32,7 +32,7 @@
 
 | # | Yêu cầu trên bảng | Thao tác trên giao diện | Câu nói ngắn |
 |---|---|---|---|
-| ① | Dòng code chạy câu truy vấn | Mở `BE/service/OrderService.java:218` (`findAll` trong `loadOrdersFromDatabase`) + console backend hiện câu `select` | "Đây là chỗ duy nhất đọc danh sách hóa đơn từ DB; sau đó mọi tìm kiếm / thống kê dùng lại list trên RAM." |
+| ① | Dòng code chạy câu truy vấn | Mở `BE/service/OrderService.java:248` (`findAll` trong `loadOrdersFromDatabase`) + console backend hiện câu `select` | "Đây là chỗ duy nhất đọc danh sách hóa đơn từ DB; sau đó mọi tìm kiếm / thống kê dùng lại list trên RAM." |
 | ② | Tái sử dụng biến bộ nhớ (5' → 10') | Header admin: **"Phiên dữ liệu RAM 10': còn x phút"**. Tìm kiếm nhiều lần → console không có `select`. Bấm **Làm mới dữ liệu** → có lại 1 lượt `select` | "Danh sách giữ trên RAM 10 phút; thêm / sửa dữ liệu thì xóa cache để đọc lại." |
 | ③ | Main – Sub form | **Bán hàng → Hóa đơn**: bảng DSHD bên trái, CTHD bên phải; phím ↑/↓ đổi hóa đơn | "DSHD là bảng `orders`, CTHD là `orderdetail` (quan hệ 1 – n)." |
 | ④ | Tìm kiếm nâng cao `>, <, >=, <=, <>`, AND, OR, NOT | Hóa đơn → **Tìm kiếm nâng cao** → Thành phố chọn *Hồ Chí Minh* + *Hà Nội*, Tổng tiền *1.000.000 – 2.000.000* → **Tìm kiếm** | "Giao diện là form; code đổi thành điều kiện: chọn nhiều giá trị = OR, khoảng Từ – Đến = `>=` AND `<=`, ô chữ = contains, các ô nối nhau bằng AND. Backend còn hỗ trợ `>`, `<`, `<>` và NOT (`AdvancedFilter`)." |
@@ -45,6 +45,7 @@
 | ⑦ | Lập báo cáo → in ấn, xuất PDF | **Xem & in PDF** ở mỗi bảng thống kê; Hóa đơn → **Xuất PDF**; Phiếu nhập → **Xem & in PDF** | "PDF tạo ở backend bằng OpenPDF, nhúng font Noto Sans nên hiện đúng tiếng Việt." |
 | + | **Khuyến mãi** | **Khuyến mãi → Chương trình khuyến mãi**: 4 trạng thái; chọn KM-QK2026 → tab hóa đơn đã áp dụng. Trang khách: sách Tiểu thuyết / Ngôn tình đang giảm 20% | "Giá bán = giá gốc − mức giảm có lợi nhất (giảm riêng của sách hoặc khuyến mãi đang chạy)." |
 | + | **Voucher** | **Khuyến mãi → Voucher**: SALE50K đã dùng 8/200. Tab khách: **Thanh toán → Mã giảm giá → SALE50K** → tổng giảm 50.000đ | "Server kiểm tra lại mã khi đặt hàng; hủy đơn thì hoàn lượt." |
+| + | **Quy trình đơn hàng** | Khách hủy đơn chờ xác nhận; admin **Xác nhận đơn → Tạo vận đơn**; tab **/carrier** (đơn vị vận chuyển giả lập) bấm *Đã lấy hàng* → *Giao thành công*; đơn MoMo qua cổng MoMo giả lập. Kịch bản chi tiết: `docs/QUY_TRINH_DON_HANG.md` mục 7 | "Đang giao / Giao thành công do đơn vị vận chuyển báo về qua webhook có chữ ký, nhân viên không tự bấm được." |
 | + | Người dùng / kho | Nhân viên (vai trò), Khách hàng (hóa đơn đã mua + NV xử lý), Tồn kho & thẻ kho | |
 
 ---
@@ -69,11 +70,11 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 - **Model**: `entities/` (Order, OrderDetail, Promotion, Voucher...) và `repository/`. DTO (`dto/`) là dữ liệu trả cho View.
 - **View**: React, thư mục `FE/components/admin/...`, `FE/components/client/...`.
 - **Controller**: `@RestController`, ví dụ `BE/controller/StatisticsController.java:52` (bảng thống kê theo mẫu).
-- Ví dụ đường đi khi đặt hàng: `OrderController.createOrder` (`BE/controller/OrderController.java:96`) → `OrderService.createOrder` (`BE/service/OrderService.java:519`) → `orderRepository.save` → bảng `orders` + `orderdetail`.
+- Ví dụ đường đi khi đặt hàng: `OrderController.createOrder` (`BE/controller/OrderController.java:122`) → `OrderService.createOrder` (`BE/service/OrderService.java:869`) → `orderRepository.save` → bảng `orders` + `orderdetail`.
 
 ### ① Dòng code chạy câu truy vấn
 
-- Spring Data JPA tự sinh SQL từ tên hàm, ví dụ `orderRepository.findAll(Sort.by("createdAt").descending())` ở `BE/service/OrderService.java:218` sinh ra `select ... from orders order by created_at desc`.
+- Spring Data JPA tự sinh SQL từ tên hàm, ví dụ `orderRepository.findAll(Sort.by("createdAt").descending())` ở `BE/service/OrderService.java:248` sinh ra `select ... from orders order by created_at desc`.
 - Câu viết tay (JPQL): `BE/repository/VoucherRepository.java:28`, `update Voucher v set v.usedCount = v.usedCount + 1 where v.id = :id and v.usedCount < v.usageLimit`.
 - Xem SQL thật: `spring.jpa.show-sql=true` trong `application-dev.properties`, console backend in `Hibernate: select ...`.
 
@@ -141,7 +142,7 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 
 ### ⑦ Lập báo cáo → in ấn, xuất PDF
 
-- `BE/service/PdfReportService.java:153` `pivotReport`: tiêu đề, kỳ báo cáo, bảng + TC, người lập (lấy từ token đăng nhập), chỗ ký.
+- `BE/service/PdfReportService.java:154` `pivotReport`: tiêu đề, kỳ báo cáo, bảng + TC, người lập (lấy từ token đăng nhập), chỗ ký.
 - `:235` `invoice` (hóa đơn có dòng khuyến mãi + voucher), và `importReceipt` (phiếu nhập).
 - Font `BE/../resources/fonts/NotoSans-*.ttf` nhúng vào PDF (`BaseFont.IDENTITY_H`) nên hiện đúng dấu tiếng Việt.
 - FE mở PDF ở tab mới (`FE/utils/download.ts`). In bằng nút in của trình duyệt.
@@ -160,7 +161,7 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 - `BE/service/VoucherService.java:235` `validate`: kiểm tra lần lượt tồn tại → tạm dừng → chưa tới ngày → hết hạn → hết lượt → chưa đủ đơn tối thiểu → khách đã dùng đủ số lần. Mỗi lỗi có thông báo riêng.
 - Tính giảm: % (có mức trần) hoặc số tiền, không vượt giá trị đơn **sau khuyến mãi sản phẩm**.
 - `:275` `recordUsage`: tăng lượt bằng câu UPDATE có điều kiện (`VoucherRepository.java:28` `increaseUsage`). Trả về 0 nghĩa là vừa hết lượt → ném lỗi → **rollback cả hóa đơn** (`createOrder` có `@Transactional`).
-- `:292` `release`: hủy đơn / đơn MoMo hết hạn thì hoàn 1 lượt và xóa dòng `voucher_usage`. Trả hàng thì không hoàn.
+- `:292` `release`: hủy đơn (kể cả đơn MoMo quá hạn thanh toán bị hệ thống tự hủy) thì hoàn 1 lượt và xóa dòng `voucher_usage`. Trả hàng thì không hoàn.
 - Trang thanh toán gọi `POST /api/voucher/apply`, server tự tính lại giá, không tin số tiền phía client gửi.
 
 ---
@@ -193,8 +194,11 @@ Người **xác nhận đơn** (chuyển 0 → 1), lưu ở `orders.staff_id`. T
 
 **Tồn kho thay đổi khi nào?**
 - COD: trừ ngay khi đặt. MoMo: trừ khi thanh toán thành công.
-- Hủy / trả hàng: cộng lại. Nhập hàng: cộng. Xuất hỏng / trả NCC: trừ.
+- Hủy / trả hàng / giao thất bại (hàng hoàn về): cộng lại. Nhập hàng: cộng. Xuất hỏng / trả NCC: trừ.
 - Mỗi lần đều ghi một dòng `stock_movement` (thẻ kho).
+
+**Ai đổi trạng thái đơn hàng?**
+Mỗi bước do đúng một bên: khách (đặt, hủy khi chờ xác nhận, yêu cầu trả hàng), cổng thanh toán (MoMo báo đã trả tiền), nhân viên (xác nhận, tạo vận đơn, hủy trước khi giao, duyệt trả hàng), đơn vị vận chuyển (đang giao, giao thành công / thất bại, qua webhook có chữ ký HMAC), hệ thống (tự hủy đơn quá 15 phút chưa thanh toán). Bảng quy tắc nằm ở `BE/utils/OrderStatus.java` (`ALLOWED`); sai quy tắc thì API trả 409. Chi tiết: `docs/QUY_TRINH_DON_HANG.md` mục 8.
 
 **Main – sub form lấy dữ liệu chi tiết thế nào mà nhanh?**
 Danh sách hóa đơn trên RAM đã kèm sẵn chi tiết từng dòng, nên chọn hóa đơn khác không phải gọi server.
@@ -328,7 +332,7 @@ Cách trả lời một dòng: **(1) dòng này làm gì → (2) dữ liệu và
 - `return group.isNot() ? combined.negate() : combined;` → "Nếu nhóm được đánh NOT thì đảo kết quả của cả nhóm."
 - `if (voucherRepository.increaseUsage(voucher.getId()) == 0)` → "Câu UPDATE có điều kiện trả về số dòng bị sửa; 0 nghĩa là mã đã hết lượt → báo lỗi, rollback."
 - `double discount = "PERCENT".equals(type) ? Math.round(amount * v / 100) : v;` → "Giảm theo % thì lấy % giá trị đơn (làm tròn đồng), giảm cố định thì lấy số tiền."
-- `this.total = Math.max(0, sub - disc - orderDisc - voucher);` (`BE/entities/Order.java:161`) → "Tổng thanh toán = tiền hàng − giảm sản phẩm − giảm theo hóa đơn − giảm voucher, không âm."
+- `this.total = Math.max(0, sub - disc - orderDisc - voucher);` (`BE/entities/Order.java:190`) → "Tổng thanh toán = tiền hàng − giảm sản phẩm − giảm theo hóa đơn − giảm voucher, không âm."
 - `this.lineTotal = this.subtotal - this.discountAmount;` (`BE/entities/OrderDetail.java:79`) → "Thành tiền từng dòng, lưu vào DB theo yêu cầu."
 - `@Transactional` → "Mọi lệnh ghi trong hàm là một giao dịch: lỗi ở đâu thì quay lại hết."
 - `cacheRegistry.invalidate(CacheNames.PROMOTIONS)` → "Có thay đổi thì xóa cache để lần sau đọc DB mới."
@@ -344,5 +348,7 @@ Các file nên đọc kỹ từng dòng: `ListCache.java` (60 dòng), `AdvancedF
 | Sửa DB bằng Workbench nhưng web chưa đổi | Bấm **Làm mới dữ liệu** ở header (cache RAM 10 phút) |
 | Trang trắng / không đăng nhập được | Kiểm tra backend cổng 8082 đang chạy, MySQL service `MySQL84` đang bật |
 | Voucher báo "đã dùng mã này" | Mỗi khách giới hạn số lần, đổi sang mã khác hoặc khách khác |
+| Đơn MoMo đứng ở "Chờ thanh toán" | Kiểm tra `MOMO_MODE` là `simulator` (mặc định): khách được chuyển sang trang Cổng MoMo (giả lập) để bấm **Xác nhận thanh toán**; hoặc mở chi tiết đơn → **Thanh toán ngay** |
+| Đơn không sang "Đang giao" | Đúng quy trình: nhân viên **Tạo vận đơn**, rồi ở trang `/carrier` bấm **Đã lấy hàng** |
 | PDF không mở | Trình duyệt chặn popup: cho phép popup cho `localhost:5173` |
 | Đọc Excel báo lỗi dòng | Đọc thông báo "Dòng N: ..." (số dòng trong Excel); dùng **Tải file mẫu** |
