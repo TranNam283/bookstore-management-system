@@ -25,6 +25,16 @@ function Header() {
   const desktopProfileRef = useRef<HTMLDivElement>(null);
   const mobileProfileRef = useRef<HTMLDivElement>(null);
 
+  const openProfileMenu = useCallback(() => {
+    setProfileMenuOpen(true);
+    setMenuMobileOpen(false);
+    setSearchOpen(false);
+  }, []);
+
+  const closeProfileMenu = useCallback(() => {
+    setProfileMenuOpen(false);
+  }, []);
+
   const toggleProfileMenu = useCallback(() => {
     if (!user) {
       navigate("/login");
@@ -146,9 +156,9 @@ function Header() {
                 <CiShoppingCart size={26} />
 
                 <small
-                  className="absolute flex items-center justify-center 
-    top-[-9px] right-[-11px] 
-    bg-[#C62028] text-white text-[0.7rem] font-medium leading-none 
+                  className="absolute flex items-center justify-center
+    top-[-9px] right-[-11px]
+    bg-[#C62028] text-white text-[0.7rem] font-medium leading-none
     rounded-full w-[20px] h-[20px]"
                 >
                   {totalQuantity}
