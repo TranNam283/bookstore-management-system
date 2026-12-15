@@ -373,7 +373,8 @@ public class InvoiceStatisticsService {
   /**
    * Bảng sản phẩm theo tháng (T1..T12) hoặc quý (Q1..Q4) của năm {@code year}, hoặc theo năm
    * ({@code fromYear}..{@code toYear}). {@code rank} = quantity | amount chọn cách xếp hạng (mặc
-   * định theo {@code measure}): ví dụ ô là tổng tiền nhưng top là sách bán nhiều cuốn nhất.
+   * định theo {@code measure}): ví dụ ô là tổng tiền nhưng top là sách bán nhiều cuốn nhất. Tham số
+   * {@code top} giới hạn số sản phẩm trả về, ví dụ Top 5.
    */
   public PivotTable getProductTable(
       int year, String by, int fromYear, int toYear, String measure, String rank, int top) {
@@ -388,6 +389,7 @@ public class InvoiceStatisticsService {
     boolean quantity = "quantity".equalsIgnoreCase(measure);
     boolean rankByQuantity = rank == null ? quantity : "quantity".equalsIgnoreCase(rank);
     List<ItemLine> lines = new ArrayList<>();
+    // Chỉ lấy đơn giao thành công trong kỳ, rồi tách từng mặt hàng để cộng theo sản phẩm.
     for (OrderDTO o : deliveredOrders(orderService.getCachedOrders())) {
       if (o.getCreatedAt() == null || o.getItems() == null) {
         continue;
@@ -415,6 +417,7 @@ public class InvoiceStatisticsService {
             l -> columnOf(l.date(), unit),
             l -> quantity ? l.quantity() : l.amount(),
             columns);
+    // Nếu bảng hiển thị doanh thu nhưng xếp theo số lượng bán (như Top 5), xếp theo measure riêng.
     if (rankByQuantity != quantity) {
       // xếp lại các hàng theo thứ hạng của đại lượng còn lại (cùng thứ tự với bảng của đại lượng
       // đó)
@@ -434,6 +437,7 @@ public class InvoiceStatisticsService {
       rows.sort(Comparator.comparingInt(r -> position.getOrDefault(r.key(), Integer.MAX_VALUE)));
     }
     List<PivotRow> allRows = rows;
+    // Giới hạn số sản phẩm theo top; phần còn lại được gộp để tổng vẫn chính xác.
     rows = limitRows(rows, top, columns.size());
     String unitName = byYear ? "năm" : "month".equals(unit) ? "tháng" : "quý";
     return buildTable(
@@ -530,6 +534,7 @@ public class InvoiceStatisticsService {
     int to = toYear != null ? toYear : y;
     int limit = top == null ? 0 : top;
     boolean byRange = "range".equals(normalizeBy(by));
+    // Chọn hàm tính toán theo loại bảng mà API yêu cầu.
     return switch (type == null ? "" : type) {
       case "finance" ->
           byRange
