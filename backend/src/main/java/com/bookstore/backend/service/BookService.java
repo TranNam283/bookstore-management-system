@@ -26,7 +26,6 @@ import com.bookstore.backend.utils.SlugUtil;
 import jakarta.persistence.EntityNotFoundException;
 import java.io.File;
 import java.io.IOException;
-import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Collections;
@@ -142,10 +141,6 @@ public class BookService {
           return summary;
         },
         bookCache.getLoadedAt());
-  }
-
-  public Instant getBooksCachedAt() {
-    return bookCache.getLoadedAt();
   }
 
   /**
@@ -369,15 +364,6 @@ public class BookService {
     }
 
     return bookPage.map(this::convertToDTO).map(this::toStorefront);
-  }
-
-  // lấy tất cả sách bestseller
-  public List<BookDTO> getAllBooksByTotalSold() {
-    List<Integer> statuses = Arrays.asList(0, 1);
-    int limit = 12;
-    Pageable top = PageRequest.of(0, limit);
-    List<Book> books = bookRepository.findByStatusInOrderByTotalSold(statuses, top).getContent();
-    return books.stream().map(this::convertToDTO).collect(Collectors.toList());
   }
 
   // lấy sách có status là 1 và bestseller

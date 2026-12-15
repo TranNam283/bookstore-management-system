@@ -10,7 +10,5 @@ import org.springframework.stereotype.Repository;
 public interface ImageBookRepository extends JpaRepository<ImageBook, String> {
   boolean existsByBook(Book book);
 
-  void deleteByBook(Book book);
-
   List<ImageBook> findByBook(Book book);
 }

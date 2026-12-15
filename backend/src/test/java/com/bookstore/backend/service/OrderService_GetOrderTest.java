@@ -2,8 +2,6 @@ package com.bookstore.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.when;
 
 import com.bookstore.backend.cache.DataCacheRegistry;
@@ -182,62 +180,5 @@ class OrderService_GetOrderTest {
     Page<OrderDTO> result = orderService.getOrdersByUserAndStatus("u1", 1, 10, null);
 
     assertEquals(1, result.getTotalElements());
-  }
-
-  // Lấy doanh thu và tổng số lượng bán ra
-  @Test
-  void testGetTotalRevenue() {
-    when(orderRepository.sumTotalByStatus(3)).thenReturn(5000.0);
-    assertEquals(5000.0, orderService.getTotalRevenue());
-  }
-
-  @Test
-  void testGetTotalRevenue_Null() {
-    when(orderRepository.sumTotalByStatus(3)).thenReturn(null);
-    assertEquals(0.0, orderService.getTotalRevenue());
-  }
-
-  @Test
-  void testGetTotalSoldQuantity() {
-    when(orderRepository.sumQuantityByStatus(3)).thenReturn(20L);
-    assertEquals(20L, orderService.getTotalSoldQuantity());
-  }
-
-  @Test
-  void testGetTotalSoldQuantity_Null() {
-    when(orderRepository.sumQuantityByStatus(3)).thenReturn(null);
-    assertEquals(0L, orderService.getTotalSoldQuantity());
-  }
-
-  @Test
-  void testGetTodayRevenue() {
-    when(orderRepository.sumTotalByStatusAndCreatedAtBetween(
-            eq(3), any(LocalDateTime.class), any(LocalDateTime.class)))
-        .thenReturn(2000.0);
-
-    assertEquals(2000.0, orderService.getTodayRevenue());
-  }
-
-  @Test
-  void testGetTodayRevenue_Null() {
-    when(orderRepository.sumTotalByStatusAndCreatedAtBetween(eq(3), any(), any())).thenReturn(null);
-
-    assertEquals(0.0, orderService.getTodayRevenue());
-  }
-
-  @Test
-  void testGetTodaySoldQuantity() {
-    when(orderRepository.sumQuantityByStatusAndCreatedAtBetween(eq(3), any(), any()))
-        .thenReturn(10L);
-
-    assertEquals(10L, orderService.getTodaySoldQuantity());
-  }
-
-  @Test
-  void testGetTodaySoldQuantity_Null() {
-    when(orderRepository.sumQuantityByStatusAndCreatedAtBetween(eq(3), any(), any()))
-        .thenReturn(null);
-
-    assertEquals(0L, orderService.getTodaySoldQuantity());
   }
 }

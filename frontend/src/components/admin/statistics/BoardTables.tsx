@@ -1,32 +1,18 @@
 import { useState } from "react";
-import axios from "axios";
-import useSWR from "swr";
 import toast from "react-hot-toast";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { RiFileExcel2Line } from "react-icons/ri";
 import { LuEye, LuEyeOff } from "react-icons/lu";
 import { Link } from "react-router-dom";
 import Loading from "../../Loading";
-import { useStatisticsApi, type TopBooksResult } from "../../../hooks/admin/useStatistics";
+import {
+  useStatisticsApi,
+  useStatisticsTable,
+  type TopBooksResult,
+} from "../../../hooks/admin/useStatistics";
 import { downloadReport } from "../../../utils/download";
 import { formatMoney, formatNumber } from "../../../utils/format";
 
-type PivotRow = { key: string; label: string; values: number[]; total: number };
-type PivotTable = {
-  type: string;
-  title: string;
-  subtitle: string;
-  rowHeader: string;
-  unit: string;
-  columns: string[];
-  rows: PivotRow[];
-  columnTotals: number[];
-  grandTotal: number;
-  showTotalRow: boolean;
-  topByColumn: { column: string; key: string; label: string; value: number }[];
-};
-
-const fetcher = (url: string) => axios.get(url).then((r) => r.data);
 const BACKEND = import.meta.env.VITE_BACKEND_URL;
 
 const queryString = (params: Record<string, string | number | undefined>) =>
@@ -34,13 +20,6 @@ const queryString = (params: Record<string, string | number | undefined>) =>
     .filter(([, v]) => v !== undefined && v !== "")
     .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
     .join("&");
-
-function useTable(type: string, query: string) {
-  return useSWR<PivotTable>(`${BACKEND}/api/statistics/table/${type}?${query}`, fetcher, {
-    revalidateOnFocus: false,
-    keepPreviousData: true,
-  });
-}
 
 const select = "border border-gray-300 bg-white px-1.5 py-[2px] text-[12.5px] font-normal";
 
@@ -114,8 +93,8 @@ export function QuarterlyTopBooksTab() {
   const base = { year, by: "quarter", fromYear: FIRST_YEAR, toYear: year, top: TOP_BOOKS };
   const quantityQuery = queryString({ ...base, measure: "quantity" });
   const amountQuery = queryString({ ...base, measure: "amount", rank: "quantity" });
-  const quantity = useTable("product", quantityQuery);
-  const amount = useTable("product", amountQuery);
+  const quantity = useStatisticsTable("product", quantityQuery);
+  const amount = useStatisticsTable("product", amountQuery);
   // Ảnh bìa, tác giả, thể loại của sách (cùng khoảng thời gian, chỉ đơn giao thành công)
   const info = useStatisticsApi<TopBooksResult>("top-books", {
     from: `${year}-01-01`,

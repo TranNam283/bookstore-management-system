@@ -82,76 +82,6 @@ class StatisticsServiceTest {
     return (Map<String, Object>) result.get("summary");
   }
 
-  // Thống kê theo quý: chỉ tính đơn giao thành công, có đủ các quý trong khoảng
-  @Test
-  void revenueByQuarter_shouldGroupDeliveredOrders() {
-    Map<String, Object> result =
-        statisticsService.getRevenue(
-            LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31), GroupBy.QUARTER);
-
-    List<Map<String, Object>> rows = rows(result);
-    assertEquals(4, rows.size());
-    assertEquals("2025-Q1", rows.get(0).get("period"));
-    assertEquals(400_000d, rows.get(0).get("revenue"));
-    assertEquals(2, rows.get(0).get("orderCount"));
-    assertEquals(500_000d, rows.get(1).get("revenue"));
-    assertEquals(0d, rows.get(2).get("revenue"));
-    assertEquals(200_000d, rows.get(3).get("revenue"));
-    assertEquals(1_100_000d, summary(result).get("revenue"));
-
-    // quý bán tốt nhất
-    assertEquals("2025-Q2", ((Map<?, ?>) result.get("best")).get("period"));
-  }
-
-  @Test
-  void revenueByDay_shouldRespectDateRange() {
-    Map<String, Object> result =
-        statisticsService.getRevenue(
-            LocalDate.of(2025, 2, 1), LocalDate.of(2025, 2, 28), GroupBy.DAY);
-
-    assertEquals(28, rows(result).size());
-    assertEquals(300_000d, summary(result).get("revenue"));
-    assertEquals(3L, summary(result).get("totalQuantity"));
-  }
-
-  // Lợi nhuận = tổng thu (hóa đơn) - tổng chi (phiếu nhập)
-  @Test
-  void profitByMonth_shouldSubtractImportCost() {
-    Map<String, Object> result =
-        statisticsService.getProfit(
-            LocalDate.of(2025, 1, 1), LocalDate.of(2025, 6, 30), GroupBy.MONTH);
-
-    List<Map<String, Object>> rows = rows(result);
-    assertEquals(6, rows.size());
-    assertEquals(100_000d, rows.get(0).get("revenue"));
-    assertEquals(150_000d, rows.get(0).get("importCost"));
-    assertEquals(-50_000d, rows.get(0).get("profit"));
-    assertEquals(400_000d, rows.get(4).get("profit"));
-
-    Map<String, Object> summary = summary(result);
-    assertEquals(900_000d, summary.get("revenue"));
-    assertEquals(250_000d, summary.get("importCost"));
-    assertEquals(650_000d, summary.get("profit"));
-  }
-
-  // Tổng tiền hóa đơn theo nhân viên xác nhận
-  @Test
-  void revenueByStaff_shouldRankStaffByRevenue() {
-    Map<String, Object> result =
-        statisticsService.getRevenueByStaff(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31));
-
-    List<Map<String, Object>> rows = rows(result);
-    assertEquals("s1", rows.get(0).get("staffId"));
-    assertEquals(600_000d, rows.get(0).get("revenue"));
-    assertEquals(3, rows.get(0).get("confirmedCount"));
-    assertEquals(2, rows.get(0).get("deliveredCount"));
-    assertEquals(1L, rows.get(0).get("cancelledCount"));
-    assertEquals("s2", rows.get(1).get("staffId"));
-    // đơn chưa ghi nhận nhân viên vẫn được liệt kê để tổng khớp với doanh thu
-    assertEquals(null, rows.get(2).get("staffId"));
-    assertEquals(1_100_000d, summary(result).get("revenue"));
-  }
-
   @Test
   void overview_shouldComputeTotalsFromCache() {
     Map<String, Object> overview = statisticsService.getOverview();
@@ -274,80 +204,6 @@ class StatisticsServiceTest {
     assertEquals("IT", books.get(0).get("title"));
   }
 
-  // Mỗi quý một bảng xếp hạng riêng
-  @Test
-  void bestsellersByQuarter_shouldRankEachPeriod() {
-    givenSales(
-        sale("A", 3, LocalDate.of(2025, 2, 1), line("it", 4), line("hp", 1)),
-        sale("B", 3, LocalDate.of(2025, 8, 1), line("hp", 6)),
-        sale("C", 3, LocalDate.of(2025, 8, 2), line("gg", 2)));
-
-    Map<String, Object> result =
-        statisticsService.getBestsellersByPeriod(
-            LocalDate.of(2025, 1, 1), LocalDate.of(2025, 12, 31), GroupBy.QUARTER, 5, false);
-
-    List<Map<String, Object>> rows = rows(result);
-    assertEquals(4, rows.size());
-    assertEquals("IT", rows.get(0).get("topBook"));
-    assertEquals("Horror", rows.get(0).get("topCategory"));
-    assertEquals(null, rows.get(1).get("topBook"));
-    assertEquals("Harry Potter", rows.get(2).get("topBook"));
-    assertEquals("Fantasy", rows.get(2).get("topCategory"));
-    assertEquals(8L, rows.get(2).get("quantity"));
-    assertEquals("2025-Q3", ((Map<?, ?>) result.get("best")).get("period"));
-
-    @SuppressWarnings("unchecked")
-    Map<String, Object> overall = (Map<String, Object>) result.get("overall");
-    assertEquals("Harry Potter", list(overall, "books").get(0).get("title"));
-    assertEquals(13L, overall.get("quantity"));
-  }
-
-  // Mùa vụ: quý 3 qua các năm -> dự báo = trung bình các năm đã kết thúc, đề xuất = dự báo - tồn
-  @Test
-  void seasonalQuarter_shouldForecastAndSuggestImport() {
-    int y1 = LocalDate.now().getYear() - 2;
-    int y2 = LocalDate.now().getYear() - 1;
-    givenSales(
-        sale("A", 3, LocalDate.of(y1, 1, 10), line("it", 1)), // quý 1: không thuộc mùa vụ
-        sale("B", 3, LocalDate.of(y1, 8, 1), line("hp", 10), line("it", 2)),
-        sale("C", 3, LocalDate.of(y2, 7, 20), line("hp", 20)),
-        sale("D", 3, LocalDate.of(y2, 9, 30), line("gg", 4)));
-
-    Map<String, Object> result = statisticsService.getSeasonal(GroupBy.QUARTER, 3, 10, false);
-
-    assertEquals("Quý 3", result.get("label"));
-    @SuppressWarnings("unchecked")
-    List<Integer> forecastYears = (List<Integer>) summary(result).get("forecastYears");
-    int n = forecastYears.size();
-    assertEquals(y1, forecastYears.get(0));
-
-    List<Map<String, Object>> books = list(result, "books");
-    assertEquals("Harry Potter", books.get(0).get("title"));
-    assertEquals(30L, books.get(0).get("quantity"));
-    assertEquals(30d / n, books.get(0).get("forecast"));
-    long expectedImport = Math.max(0, (long) Math.ceil(30d / n) - 3); // tồn kho 3
-    assertEquals(expectedImport, books.get(0).get("suggestedImport"));
-    // xu hướng = năm gần nhất - năm liền trước (trong các năm đã kết thúc)
-    Map<Integer, Long> hpByYear = Map.of(y1, 10L, y2, 20L);
-    long expectedTrend =
-        hpByYear.getOrDefault(forecastYears.get(n - 1), 0L)
-            - hpByYear.getOrDefault(forecastYears.get(n - 2), 0L);
-    assertEquals(expectedTrend, books.get(0).get("trend"));
-    assertEquals(
-        Map.of(String.valueOf(y1), 10L, String.valueOf(y2), 20L), books.get(0).get("byYear"));
-
-    List<Map<String, Object>> categories = list(result, "categories");
-    assertEquals("Fantasy", categories.get(0).get("name"));
-    assertEquals(36L, summary(result).get("quantity"));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> statisticsService.getSeasonal(GroupBy.QUARTER, 5, 10, false));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> statisticsService.getSeasonal(GroupBy.YEAR, 1, 10, false));
-  }
-
   // ------------------------------------------------------------ bảng thống kê theo mẫu
 
   private static List<Double> values(StatisticsService.PivotRow row) {
@@ -357,7 +213,7 @@ class StatisticsServiceTest {
   // Mẫu b: Thu / Chi / Lợi nhuận x Q1..Q4 + TC của năm 2025
   @Test
   void financeTable_shouldMatchBoardLayout() {
-    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "quarter");
+    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "quarter", 2025, 2025);
 
     assertEquals(List.of("Q1", "Q2", "Q3", "Q4"), t.columns());
     assertEquals(3, t.rows().size());
@@ -388,7 +244,7 @@ class StatisticsServiceTest {
   // Theo tháng: 12 cột T1..T12, lợi nhuận từng tháng = thu - chi
   @Test
   void financeTable_byMonth_shouldHaveTwelveColumns() {
-    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "month");
+    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "month", 2025, 2025);
 
     assertEquals(12, t.columns().size());
     assertEquals("Năm 2025", t.rowHeader());
@@ -446,7 +302,7 @@ class StatisticsServiceTest {
   // Mẫu c: nhân viên x năm, sắp theo TC, có dòng TC
   @Test
   void staffTable_shouldGroupByStaffAndYear() {
-    StatisticsService.PivotTable t = statisticsService.getStaffTable(2024, 2025);
+    StatisticsService.PivotTable t = statisticsService.getStaffTable(2024, "year", 2024, 2025);
 
     assertEquals(List.of("2024", "2025"), t.columns());
     assertEquals("s1", t.rows().get(0).key());
@@ -480,7 +336,8 @@ class StatisticsServiceTest {
         sale("C", 4, LocalDate.of(2025, 8, 2), line("hp", 9)), // đã hủy
         sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 9))); // năm khác
 
-    StatisticsService.PivotTable t = statisticsService.getProductTable(2025, "amount", 0);
+    StatisticsService.PivotTable t =
+        statisticsService.getProductTable(2025, "quarter", 2025, 2025, "amount", null, 0);
     assertEquals(2, t.rows().size());
     assertEquals("hp", t.rows().get(0).key());
     assertEquals(List.of(0d, 0d, 500_000d, 0d), values(t.rows().get(0)));
@@ -491,7 +348,8 @@ class StatisticsServiceTest {
     assertEquals("it", t.topByColumn().get(0).get("key"));
     assertEquals("hp", t.topByColumn().get(1).get("key"));
 
-    StatisticsService.PivotTable qty = statisticsService.getProductTable(2025, "quantity", 1);
+    StatisticsService.PivotTable qty =
+        statisticsService.getProductTable(2025, "quarter", 2025, 2025, "quantity", null, 1);
     assertEquals(5d, qty.rows().get(0).total());
     assertEquals("Còn lại (1)", qty.rows().get(1).label()); // top 1 + gộp phần còn lại
     assertEquals(9d, qty.grandTotal());
@@ -525,7 +383,9 @@ class StatisticsServiceTest {
   void getTable_shouldRejectUnknownType() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> statisticsService.getTable("abc", 2025, null, null, null, null, null, null));
+        () ->
+            statisticsService.getTable(
+                "abc", 2025, null, null, null, null, null, null, null, null));
   }
 
   // Sản phẩm theo tháng / năm; ô là tiền nhưng xếp hạng theo số cuốn (rank=quantity)
@@ -539,7 +399,8 @@ class StatisticsServiceTest {
         sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 1)));
 
     StatisticsService.PivotTable month =
-        statisticsService.getTable("product", 2025, "month", null, null, "amount", "quantity", 0);
+        statisticsService.getTable(
+            "product", 2025, "month", null, null, null, null, "amount", "quantity", 0);
     assertEquals(12, month.columns().size());
     assertEquals(
         List.of("it", "hp"), month.rows().stream().map(StatisticsService.PivotRow::key).toList());
@@ -550,13 +411,14 @@ class StatisticsServiceTest {
     assertEquals(
         "hp",
         statisticsService
-            .getTable("product", 2025, "month", null, null, "amount", null, 0)
+            .getTable("product", 2025, "month", null, null, null, null, "amount", null, 0)
             .rows()
             .get(0)
             .key());
 
     StatisticsService.PivotTable years =
-        statisticsService.getTable("product", 2025, "year", 2024, 2025, "quantity", null, 0);
+        statisticsService.getTable(
+            "product", 2025, "year", 2024, 2025, null, null, "quantity", null, 0);
     assertEquals(List.of("2024", "2025"), years.columns());
     assertEquals(3, years.rows().size());
     assertEquals(List.of(1d, 0d), values(years.rows().get(2))); // gg chỉ bán năm 2024
@@ -569,12 +431,12 @@ class StatisticsServiceTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            statisticsService.getRevenue(
-                LocalDate.of(2025, 2, 1), LocalDate.of(2025, 1, 1), GroupBy.MONTH));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            statisticsService.getRevenue(
-                LocalDate.of(2020, 1, 1), LocalDate.of(2025, 1, 1), GroupBy.DAY));
+            statisticsService.getTopBooks(
+                GroupBy.MONTH,
+                null,
+                LocalDate.of(2025, 2, 1),
+                LocalDate.of(2025, 1, 1),
+                10,
+                false));
   }
 }

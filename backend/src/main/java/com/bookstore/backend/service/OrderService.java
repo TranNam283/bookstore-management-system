@@ -741,34 +741,6 @@ public class OrderService {
     return convertToDTO(order);
   }
 
-  // Tổng doanh thu của tất cả orders có status = 3
-  public double getTotalRevenue() {
-    Double total = orderRepository.sumTotalByStatus(3);
-    return total != null ? total : 0.0;
-  }
-
-  // Doanh thu của orders có status = 3 trong ngày
-  public double getTodayRevenue() {
-    LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-    LocalDateTime endOfDay = LocalDate.now().atTime(23, 59, 59);
-    Double total = orderRepository.sumTotalByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
-    return total != null ? total : 0.0;
-  }
-
-  // Tổng số lượng sản phẩm đã bán của orders có status = 3
-  public long getTotalSoldQuantity() {
-    Long totalQty = orderRepository.sumQuantityByStatus(3);
-    return totalQty != null ? totalQty : 0L;
-  }
-
-  // Tổng số lượng sản phẩm đã bán của orders có status = 3 trong ngày
-  public long getTodaySoldQuantity() {
-    LocalDateTime startOfDay = LocalDate.now().atStartOfDay();
-    LocalDateTime endOfDay = LocalDate.now().atTime(23, 59, 59);
-    Long totalQty = orderRepository.sumQuantityByStatusAndCreatedAtBetween(3, startOfDay, endOfDay);
-    return totalQty != null ? totalQty : 0L;
-  }
-
   // Chạy mỗi 30 phút để xóa order status -1 chưa thanh toán quá 90 phút
   @Scheduled(fixedRate = 30 * 60 * 1000)
   public void cleanupUnpaidOrders() {

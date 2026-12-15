@@ -24,7 +24,6 @@
     "@tiptap/react": "^3.7.2",
     "@tiptap/starter-kit": "^3.7.2",
     "axios": "^1.12.2",
-    "browser-router": "^0.2.0",
     "js-cookie": "^3.0.5",
     "jwt-decode": "^4.0.0",
     "react": "^19.1.1",
@@ -43,7 +42,6 @@
   "devDependencies": {
     "@eslint/js": "^9.36.0",
     "@types/js-cookie": "^3.0.6",
-    "@types/jwt-decode": "^2.2.1",
     "@types/node": "^24.6.0",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",

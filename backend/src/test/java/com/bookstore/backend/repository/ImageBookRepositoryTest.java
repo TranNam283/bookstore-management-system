@@ -99,16 +99,4 @@ class ImageBookRepositoryTest {
 
     assertThat(list).isEmpty();
   }
-
-  @Test
-  void deleteByBook_shouldRemoveAllImagesOfBook() {
-    imageBookRepository.save(ImageBook.builder().book(book).image("a.jpg").build());
-    imageBookRepository.save(ImageBook.builder().book(book).image("b.jpg").build());
-
-    imageBookRepository.deleteByBook(book);
-
-    List<ImageBook> list = imageBookRepository.findByBook(book);
-
-    assertThat(list).isEmpty();
-  }
 }

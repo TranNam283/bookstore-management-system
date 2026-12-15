@@ -25,7 +25,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToDoubleFunction;
@@ -123,25 +122,6 @@ public class StatisticsService {
 
   // ===================================================== tổng tiền hóa đơn theo thời gian
 
-  public Map<String, Object> getRevenue(LocalDate from, LocalDate to, GroupBy groupBy) {
-    List<OrderDTO> orders = orderService.getCachedOrders();
-    LocalDate[] range = resolveRange(from, to, orders);
-    List<OrderDTO> delivered = inRange(deliveredOrders(orders), range[0], range[1]);
-    List<Map<String, Object>> rows = revenueRows(delivered, range[0], range[1], groupBy);
-
-    Map<String, Object> summary = new LinkedHashMap<>();
-    summary.put("orderCount", delivered.size());
-    summary.put("totalQuantity", quantity(delivered));
-    summary.put("subtotal", sum(delivered, OrderDTO::getSubtotal));
-    summary.put("discountTotal", sum(delivered, OrderDTO::getDiscountTotal));
-    summary.put("revenue", sum(delivered, OrderDTO::getTotal));
-    summary.put(
-        "averageOrderValue",
-        delivered.isEmpty() ? 0 : sum(delivered, OrderDTO::getTotal) / delivered.size());
-
-    return result(range, groupBy, rows, summary, best(rows, "revenue"));
-  }
-
   private List<Map<String, Object>> revenueRows(
       List<OrderDTO> delivered, LocalDate from, LocalDate to, GroupBy groupBy) {
     Map<String, List<OrderDTO>> byPeriod =
@@ -167,117 +147,7 @@ public class StatisticsService {
 
   // ===================================================== tổng thu - tổng chi - lợi nhuận
 
-  public Map<String, Object> getProfit(LocalDate from, LocalDate to, GroupBy groupBy) {
-    List<OrderDTO> orders = orderService.getCachedOrders();
-    List<ImportReceiptDTO> receipts = activeReceipts();
-    LocalDate[] range = resolveRange(from, to, orders);
-
-    List<OrderDTO> delivered = inRange(deliveredOrders(orders), range[0], range[1]);
-    List<ImportReceiptDTO> receiptsInRange =
-        receipts.stream()
-            .filter(r -> within(dateOf(r.getCreatedAt()), range[0], range[1]))
-            .toList();
-
-    Map<String, List<OrderDTO>> ordersByPeriod =
-        delivered.stream()
-            .collect(Collectors.groupingBy(o -> periodKey(dateOf(o.getCreatedAt()), groupBy)));
-    Map<String, List<ImportReceiptDTO>> receiptsByPeriod =
-        receiptsInRange.stream()
-            .collect(Collectors.groupingBy(r -> periodKey(dateOf(r.getCreatedAt()), groupBy)));
-
-    List<Map<String, Object>> rows = new ArrayList<>();
-    for (LocalDate start : periods(range[0], range[1], groupBy)) {
-      String key = periodKey(start, groupBy);
-      List<OrderDTO> periodOrders = ordersByPeriod.getOrDefault(key, List.of());
-      List<ImportReceiptDTO> periodReceipts = receiptsByPeriod.getOrDefault(key, List.of());
-      double revenue = sum(periodOrders, OrderDTO::getTotal);
-      double cost = periodReceipts.stream().mapToDouble(r -> nz(r.getTotalAmount())).sum();
-
-      Map<String, Object> row = new LinkedHashMap<>();
-      row.put("period", key);
-      row.put("label", periodLabel(start, groupBy));
-      row.put("orderCount", periodOrders.size());
-      row.put("receiptCount", periodReceipts.size());
-      row.put("revenue", revenue);
-      row.put("importCost", cost);
-      row.put("profit", revenue - cost);
-      rows.add(row);
-    }
-
-    double totalRevenue = sum(delivered, OrderDTO::getTotal);
-    double totalCost = receiptsInRange.stream().mapToDouble(r -> nz(r.getTotalAmount())).sum();
-    Map<String, Object> summary = new LinkedHashMap<>();
-    summary.put("orderCount", delivered.size());
-    summary.put("receiptCount", receiptsInRange.size());
-    summary.put("revenue", totalRevenue);
-    summary.put("importCost", totalCost);
-    summary.put("profit", totalRevenue - totalCost);
-    summary.put("margin", totalRevenue == 0 ? 0 : (totalRevenue - totalCost) / totalRevenue);
-
-    return result(range, groupBy, rows, summary, best(rows, "profit"));
-  }
-
   // ===================================================== tổng tiền hóa đơn theo nhân viên
-
-  public Map<String, Object> getRevenueByStaff(LocalDate from, LocalDate to) {
-    List<OrderDTO> orders = orderService.getCachedOrders();
-    LocalDate[] range = resolveRange(from, to, orders);
-    List<OrderDTO> inRange =
-        inRange(
-            orders.stream().filter(o -> o.getStatus() != null && o.getStatus() >= 1).toList(),
-            range[0],
-            range[1]);
-
-    Map<String, List<OrderDTO>> byStaff =
-        inRange.stream()
-            .collect(
-                Collectors.groupingBy(
-                    o -> o.getStaffId() == null ? "" : o.getStaffId(),
-                    LinkedHashMap::new,
-                    Collectors.toList()));
-
-    List<Map<String, Object>> rows = new ArrayList<>();
-    for (Map.Entry<String, List<OrderDTO>> entry : byStaff.entrySet()) {
-      List<OrderDTO> list = entry.getValue();
-      List<OrderDTO> delivered = deliveredOrders(list);
-      double revenue = sum(delivered, OrderDTO::getTotal);
-
-      Map<String, Object> row = new LinkedHashMap<>();
-      row.put("staffId", entry.getKey().isEmpty() ? null : entry.getKey());
-      row.put(
-          "staffName",
-          entry.getKey().isEmpty()
-              ? "(Chưa ghi nhận nhân viên)"
-              : Objects.requireNonNullElse(list.get(0).getStaffName(), entry.getKey()));
-      row.put("confirmedCount", list.size());
-      row.put("deliveredCount", delivered.size());
-      row.put(
-          "cancelledCount",
-          list.stream().filter(o -> o.getStatus() == 4 || o.getStatus() == 5).count());
-      row.put("totalQuantity", quantity(delivered));
-      row.put("revenue", revenue);
-      row.put("averageOrderValue", delivered.isEmpty() ? 0 : revenue / delivered.size());
-      rows.add(row);
-    }
-    rows.sort(
-        Comparator.comparing((Map<String, Object> row) -> (Double) row.get("revenue")).reversed());
-
-    Map<String, Object> summary = new LinkedHashMap<>();
-    summary.put("staffCount", rows.stream().filter(r -> r.get("staffId") != null).count());
-    summary.put("confirmedCount", inRange.size());
-    summary.put("deliveredCount", deliveredOrders(inRange).size());
-    summary.put("revenue", sum(deliveredOrders(inRange), OrderDTO::getTotal));
-
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("from", range[0]);
-    result.put("to", range[1]);
-    result.put("rows", rows);
-    result.put("summary", summary);
-    result.put(
-        "best", rows.stream().filter(r -> r.get("staffId") != null).findFirst().orElse(null));
-    result.put("cachedAt", cachedAt());
-    return result;
-  }
 
   // ===================================================== hàng bán chạy
 
@@ -350,220 +220,6 @@ public class StatisticsService {
     result.put("summary", summary);
     result.put("cachedAt", cachedAt());
     return result;
-  }
-
-  /**
-   * Hàng bán chạy theo từng kỳ trong khoảng thời gian: mỗi kỳ có bảng xếp hạng sách và thể loại
-   * riêng (ví dụ quý 3 bán chạy sách nào, thể loại nào), cộng thêm bảng xếp hạng cả khoảng.
-   */
-  public Map<String, Object> getBestsellersByPeriod(
-      LocalDate from, LocalDate to, GroupBy groupBy, int limit, boolean deliveredOnly) {
-    LocalDate[] range = resolveRange(from, to, orderService.getCachedOrders());
-    List<SoldLine> all = soldLines(deliveredOnly);
-    Map<String, List<SoldLine>> byPeriod =
-        all.stream().collect(Collectors.groupingBy(l -> periodKey(l.date(), groupBy)));
-
-    List<Map<String, Object>> rows = new ArrayList<>();
-    for (LocalDate start : periods(range[0], range[1], groupBy)) {
-      String key = periodKey(start, groupBy);
-      List<SoldLine> lines =
-          linesBetween(byPeriod.getOrDefault(key, List.of()), range[0], range[1]);
-      List<SoldLine> previous =
-          byPeriod.getOrDefault(periodKey(start.minusDays(1), groupBy), List.of());
-      List<Map<String, Object>> books = rankBooks(lines, previous, limit);
-      List<Map<String, Object>> categories = rankCategories(lines, previous);
-
-      Map<String, Object> row = salesSummary(lines);
-      row.put("period", key);
-      row.put("label", periodLabel(start, groupBy));
-      row.put("from", start.isBefore(range[0]) ? range[0] : start);
-      LocalDate end = periodEnd(start, groupBy);
-      row.put("to", end.isAfter(range[1]) ? range[1] : end);
-      row.put("topBook", books.isEmpty() ? null : books.get(0).get("title"));
-      row.put("topCategory", categories.isEmpty() ? null : categories.get(0).get("name"));
-      row.put("books", books);
-      row.put("categories", categories);
-      rows.add(row);
-    }
-
-    List<SoldLine> inRange = linesBetween(all, range[0], range[1]);
-    Map<String, Object> overall = salesSummary(inRange);
-    overall.put("label", "Cả khoảng " + formatDay(range[0]) + " – " + formatDay(range[1]));
-    overall.put("books", rankBooks(inRange, List.of(), limit));
-    overall.put("categories", rankCategories(inRange, List.of()));
-
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("from", range[0]);
-    result.put("to", range[1]);
-    result.put("groupBy", groupBy.name().toLowerCase(Locale.ROOT));
-    result.put("deliveredOnly", deliveredOnly);
-    result.put("rows", rows);
-    result.put("overall", overall);
-    result.put("best", best(rows, "quantity"));
-    result.put("cachedAt", cachedAt());
-    return result;
-  }
-
-  /**
-   * Mùa vụ: cùng một quý (hoặc tháng) qua các năm, sách / thể loại nào bán chạy. Dự báo = trung
-   * bình số cuốn bán ra trong kỳ đó của các năm đã kết thúc; đề xuất nhập = dự báo - tồn kho.
-   */
-  public Map<String, Object> getSeasonal(
-      GroupBy unit, int index, int limit, boolean deliveredOnly) {
-    if (unit != GroupBy.QUARTER && unit != GroupBy.MONTH) {
-      throw new IllegalArgumentException("Mùa vụ chỉ tính theo quý hoặc tháng");
-    }
-    int max = unit == GroupBy.QUARTER ? 4 : 12;
-    if (index < 1 || index > max) {
-      throw new IllegalArgumentException(
-          (unit == GroupBy.QUARTER ? "Quý" : "Tháng") + " phải từ 1 đến " + max);
-    }
-
-    List<SoldLine> all = soldLines(deliveredOnly);
-    LocalDate today = LocalDate.now();
-    LocalDate firstSale = all.stream().map(SoldLine::date).min(LocalDate::compareTo).orElse(today);
-    int lastYear =
-        Math.max(today.getYear(), all.stream().mapToInt(l -> l.date().getYear()).max().orElse(0));
-
-    // các năm đã có kỳ này (đã bắt đầu) trong dữ liệu
-    List<Map<String, Object>> years = new ArrayList<>();
-    Set<Integer> completeYears = new HashSet<>();
-    Set<Integer> knownYears = new HashSet<>();
-    for (int year = firstSale.getYear(); year <= lastYear; year++) {
-      LocalDate start =
-          unit == GroupBy.QUARTER
-              ? LocalDate.of(year, (index - 1) * 3 + 1, 1)
-              : LocalDate.of(year, index, 1);
-      LocalDate end = periodEnd(start, unit);
-      if (start.isAfter(today) || end.isBefore(firstSale)) {
-        continue;
-      }
-      boolean partial = end.isAfter(today); // kỳ của năm nay chưa kết thúc
-      knownYears.add(year);
-      if (!partial) {
-        completeYears.add(year);
-      }
-      Map<String, Object> y = new LinkedHashMap<>();
-      y.put("year", year);
-      y.put("label", periodTitle(start, unit));
-      y.put("from", start);
-      y.put("to", end);
-      y.put("partial", partial);
-      years.add(y);
-    }
-    Set<Integer> forecastYears = completeYears.isEmpty() ? knownYears : completeYears;
-
-    List<SoldLine> season =
-        all.stream()
-            .filter(l -> knownYears.contains(l.date().getYear()))
-            .filter(l -> seasonIndex(l.date(), unit) == index)
-            .toList();
-    for (Map<String, Object> y : years) {
-      int year = (Integer) y.get("year");
-      List<SoldLine> lines = season.stream().filter(l -> l.date().getYear() == year).toList();
-      y.put("quantity", totalQuantity(lines));
-      y.put("revenue", totalAmount(lines));
-    }
-
-    Map<String, BookDTO> books = bookMap();
-    List<Map<String, Object>> bookRows = new ArrayList<>();
-    for (Map<String, Object> row : seasonalRows(season, SoldLine::bookId, forecastYears)) {
-      if (bookRows.size() >= Math.max(limit, 1)) {
-        break;
-      }
-      SoldLine sample = (SoldLine) row.remove("sample");
-      BookDTO book = books.get(sample.bookId());
-      int stock = book == null ? 0 : book.getStock();
-      long forecast = (long) Math.ceil((Double) row.get("forecast"));
-      row.put("bookId", sample.bookId());
-      row.put("title", sample.title());
-      row.put("image", sample.image());
-      row.put("category", sample.category());
-      row.put("stock", stock);
-      row.put("suggestedImport", Math.max(0, forecast - stock));
-      bookRows.add(row);
-    }
-    rankRows(bookRows);
-
-    long seasonQuantity = totalQuantity(season);
-    List<Map<String, Object>> categoryRows = new ArrayList<>();
-    for (Map<String, Object> row : seasonalRows(season, SoldLine::category, forecastYears)) {
-      SoldLine sample = (SoldLine) row.remove("sample");
-      row.put("name", sample.category());
-      row.put(
-          "bookCount",
-          season.stream()
-              .filter(l -> l.category().equals(sample.category()))
-              .map(SoldLine::bookId)
-              .distinct()
-              .count());
-      row.put(
-          "share",
-          seasonQuantity == 0 ? 0 : ((Number) row.get("quantity")).doubleValue() / seasonQuantity);
-      categoryRows.add(row);
-    }
-    rankRows(categoryRows);
-
-    Map<String, Object> summary = salesSummary(season);
-    summary.put(
-        "forecastQuantity", bookRows.stream().mapToDouble(r -> (Double) r.get("forecast")).sum());
-    summary.put(
-        "suggestedImport",
-        bookRows.stream().mapToLong(r -> ((Number) r.get("suggestedImport")).longValue()).sum());
-    summary.put("forecastYears", forecastYears.stream().sorted().toList());
-
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("unit", unit.name().toLowerCase(Locale.ROOT));
-    result.put("index", index);
-    result.put("label", (unit == GroupBy.QUARTER ? "Quý " : "Tháng ") + index);
-    result.put("deliveredOnly", deliveredOnly);
-    result.put("years", years);
-    result.put("books", bookRows);
-    result.put("categories", categoryRows);
-    result.put("summary", summary);
-    result.put("cachedAt", cachedAt());
-    return result;
-  }
-
-  private static int seasonIndex(LocalDate date, GroupBy unit) {
-    return unit == GroupBy.QUARTER ? date.get(IsoFields.QUARTER_OF_YEAR) : date.getMonthValue();
-  }
-
-  /** Gộp các dòng theo khóa (sách / thể loại): số cuốn từng năm, tổng, dự báo, xu hướng. */
-  private static List<Map<String, Object>> seasonalRows(
-      List<SoldLine> lines, Function<SoldLine, String> key, Set<Integer> forecastYears) {
-    Map<String, List<SoldLine>> grouped =
-        lines.stream().collect(Collectors.groupingBy(key, LinkedHashMap::new, Collectors.toList()));
-    List<Integer> sortedYears = forecastYears.stream().sorted().toList();
-
-    List<Map<String, Object>> rows = new ArrayList<>();
-    for (List<SoldLine> group : grouped.values()) {
-      Map<String, Long> byYear = new TreeMap<>();
-      group.forEach(
-          l -> byYear.merge(String.valueOf(l.date().getYear()), (long) l.quantity(), Long::sum));
-      long forecastTotal =
-          sortedYears.stream().mapToLong(y -> byYear.getOrDefault(String.valueOf(y), 0L)).sum();
-      double forecast = sortedYears.isEmpty() ? 0 : forecastTotal / (double) sortedYears.size();
-      Long trend = null;
-      if (sortedYears.size() >= 2) {
-        String last = String.valueOf(sortedYears.get(sortedYears.size() - 1));
-        String before = String.valueOf(sortedYears.get(sortedYears.size() - 2));
-        trend = byYear.getOrDefault(last, 0L) - byYear.getOrDefault(before, 0L);
-      }
-      Map<String, Object> row = new LinkedHashMap<>();
-      row.put("sample", group.get(0));
-      row.put("byYear", byYear);
-      row.put("quantity", totalQuantity(group));
-      row.put("revenue", totalAmount(group));
-      row.put("forecast", forecast);
-      row.put("trend", trend);
-      rows.add(row);
-    }
-    rows.sort(
-        Comparator.comparingDouble((Map<String, Object> r) -> (Double) r.get("forecast"))
-            .thenComparingLong(r -> ((Number) r.get("quantity")).longValue())
-            .reversed());
-    return rows;
   }
 
   private List<SoldLine> soldLines(boolean deliveredOnly) {
@@ -882,11 +538,6 @@ public class StatisticsService {
     return by == null ? "quarter" : by.trim().toLowerCase(Locale.ROOT);
   }
 
-  /** Mẫu b) theo quý (hoặc tháng) của một năm. */
-  public PivotTable getFinanceTable(int year, String by) {
-    return getFinanceTable(year, by, year, year);
-  }
-
   /**
    * Mẫu b) Tổng thu (hóa đơn giao thành công) / tổng chi (phiếu nhập còn hiệu lực) / lợi nhuận =
    * thu - chi. Cột thời gian nằm ngang: T1..T12 hoặc Q1..Q4 của năm {@code year}, hoặc các năm
@@ -1030,11 +681,6 @@ public class StatisticsService {
     return new PivotRow(key, label, zeros, 0);
   }
 
-  /** Mẫu c) Tổng tiền hóa đơn (giao thành công) theo nhân viên xác nhận đơn và năm. */
-  public PivotTable getStaffTable(int fromYear, int toYear) {
-    return getStaffTable(fromYear, "year", fromYear, toYear);
-  }
-
   /**
    * Mẫu 2) Tổng tiền hóa đơn (giao thành công) theo nhân viên xác nhận đơn và quý (Q1..Q4 của năm
    * {@code year}) hoặc theo năm ({@code fromYear}..{@code toYear}); có cột TC và dòng TC.
@@ -1068,14 +714,6 @@ public class StatisticsService {
   }
 
   private static final String NO_STAFF_LABEL = "Chưa có nhân viên xác nhận";
-
-  /**
-   * Mẫu d) Tổng tiền (hoặc số cuốn) bán theo sản phẩm và quý của một năm; sắp theo TC giảm dần
-   * (top) và chỉ ra sản phẩm đứng đầu từng quý.
-   */
-  public PivotTable getProductTable(int year, String measure, int top) {
-    return getProductTable(year, "quarter", year, year, measure, null, top);
-  }
 
   /**
    * Bảng sản phẩm theo tháng (T1..T12) hoặc quý (Q1..Q4) của năm {@code year}, hoặc theo năm
@@ -1216,22 +854,10 @@ public class StatisticsService {
     return result;
   }
 
-  /** Lấy bảng theo loại (dùng chung cho API, xuất Excel, xuất PDF). */
-  public PivotTable getTable(
-      String type,
-      Integer year,
-      String by,
-      Integer fromYear,
-      Integer toYear,
-      String measure,
-      String rank,
-      Integer top) {
-    return getTable(type, year, by, fromYear, toYear, null, null, measure, rank, top);
-  }
-
   /**
-   * Như trên; bảng finance với {@code by=range} thống kê từ ngày {@code fromDate} đến ngày {@code
-   * toDate} (mặc định: đầu năm {@code year} đến hôm nay).
+   * Lấy bảng theo loại (dùng chung cho API, xuất Excel, xuất PDF); bảng finance với {@code
+   * by=range} thống kê từ ngày {@code fromDate} đến ngày {@code toDate} (mặc định: đầu năm {@code
+   * year} đến hôm nay).
    */
   public PivotTable getTable(
       String type,
@@ -1369,31 +995,6 @@ public class StatisticsService {
         .toList();
   }
 
-  private Map<String, Object> result(
-      LocalDate[] range,
-      GroupBy groupBy,
-      List<Map<String, Object>> rows,
-      Map<String, Object> summary,
-      Map<String, Object> best) {
-    Map<String, Object> result = new LinkedHashMap<>();
-    result.put("from", range[0]);
-    result.put("to", range[1]);
-    result.put("groupBy", groupBy.name().toLowerCase(Locale.ROOT));
-    result.put("rows", rows);
-    result.put("summary", summary);
-    result.put("best", best);
-    result.put("cachedAt", cachedAt());
-    return result;
-  }
-
-  /** Kỳ có giá trị lớn nhất (ví dụ quý bán hàng tốt nhất). */
-  private static Map<String, Object> best(List<Map<String, Object>> rows, String field) {
-    return rows.stream()
-        .filter(row -> ((Number) row.get(field)).doubleValue() > 0)
-        .max(Comparator.comparingDouble(row -> ((Number) row.get(field)).doubleValue()))
-        .orElse(null);
-  }
-
   private Instant cachedAt() {
     Instant orders = orderService.getOrdersCachedAt();
     Instant receipts = importReceiptService.getReceiptsCachedAt();
@@ -1523,10 +1124,6 @@ public class StatisticsService {
     return orders.stream()
         .filter(o -> o.getStatus() != null && o.getStatus() == STATUS_DELIVERED)
         .toList();
-  }
-
-  private static List<OrderDTO> inRange(List<OrderDTO> orders, LocalDate from, LocalDate to) {
-    return orders.stream().filter(o -> within(dateOf(o.getCreatedAt()), from, to)).toList();
   }
 
   private static boolean within(LocalDate date, LocalDate from, LocalDate to) {

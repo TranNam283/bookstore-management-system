@@ -96,15 +96,6 @@ class BookRepositoryTest {
   }
 
   @Test
-  void findByDiscountGreaterThanAndStatus_shouldReturnBook() {
-    Page<Book> page =
-        bookRepository.findByDiscountGreaterThanAndStatus(0, 1, PageRequest.of(0, 10));
-
-    assertThat(page.getTotalElements()).isEqualTo(1);
-    assertThat(page.getContent().get(0).getDiscount()).isEqualTo(20.0);
-  }
-
-  @Test
   void searchByTitleAuthorPublisherCategory_shouldReturnMatchingBooks() {
     Page<Book> page =
         bookRepository.searchByTitleAuthorPublisherCategory("kim", 1, PageRequest.of(0, 10));
