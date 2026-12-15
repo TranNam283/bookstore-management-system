@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Image from "../../../Image";
 import MenuDropDown from "./MenuDropDown";
 import SearchDesktop from "./SearchDesktop";
@@ -9,11 +9,12 @@ import { AiOutlineMenu } from "react-icons/ai";
 import SearchMobile from "./SearchMobile";
 import MenuMobile from "./MenuMobile";
 import Overplay from "../../Overplay";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useGetCategories from "../../../../hooks/client/useGetCategories";
 import useGetCurrentUser from "../../../../hooks/useGetCurrentUser";
 import useGetCart from "../../../../hooks/client/useGetCart";
 function Header() {
+  const navigate = useNavigate();
   const { user } = useGetCurrentUser("client");
   const { cart } = useGetCart(user?.id || "");
   const { categories } = useGetCategories();
@@ -21,12 +22,18 @@ function Header() {
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [menuMobileOpen, setMenuMobileOpen] = useState<boolean>(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
+  const desktopProfileRef = useRef<HTMLDivElement>(null);
+  const mobileProfileRef = useRef<HTMLDivElement>(null);
 
   const toggleProfileMenu = useCallback(() => {
+    if (!user) {
+      navigate("/login");
+      return;
+    }
     setProfileMenuOpen((prev) => !prev);
     setMenuMobileOpen(false);
     setSearchOpen(false);
-  }, []);
+  }, [navigate, user]);
 
   const totalQuantity = useMemo(() => {
     return (
@@ -39,14 +46,28 @@ function Header() {
   const toggleSearch = useCallback(() => {
     setSearchOpen((prev) => !prev);
     setMenuMobileOpen(false);
+    setProfileMenuOpen(false);
   }, []);
 
   const toggleMobileMenu = useCallback(() => {
     setMenuMobileOpen((prev) => !prev);
     setSearchOpen(false);
+    setProfileMenuOpen(false);
   }, []);
 
   useEffect(() => {
+    const closeProfileMenu = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (
+        !desktopProfileRef.current?.contains(target) &&
+        !mobileProfileRef.current?.contains(target)
+      ) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProfileMenuOpen(false);
+    };
     const handleResize = () => {
       if (window.innerWidth >= 1024) {
         setMenuMobileOpen(false);
@@ -54,8 +75,14 @@ function Header() {
       }
     };
 
+    document.addEventListener("mousedown", closeProfileMenu);
+    document.addEventListener("keydown", closeOnEscape);
     window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    return () => {
+      document.removeEventListener("mousedown", closeProfileMenu);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", handleResize);
+    };
   }, []);
   return (
     <>
@@ -98,13 +125,21 @@ function Header() {
             <div className="hidden lg:flex items-center gap-5">
               <SearchDesktop />
 
-              <div
-                className="relative cursor-pointer group"
-                onMouseEnter={toggleProfileMenu}
-                onMouseLeave={toggleProfileMenu}
-              >
-                <CiUser size={24} />
-                <ProfileMenu profileMenuOpen={profileMenuOpen} />
+              <div ref={desktopProfileRef} className="relative">
+                <button
+                  type="button"
+                  aria-label={user ? "Mở menu tài khoản" : "Đăng nhập"}
+                  aria-expanded={profileMenuOpen}
+                  onClick={toggleProfileMenu}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-gray-700 transition hover:bg-gray-100 hover:text-[#C62028] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C62028]"
+                >
+                  <CiUser size={24} />
+                </button>
+                <ProfileMenu
+                  profileMenuOpen={profileMenuOpen}
+                  user={user}
+                  onClose={() => setProfileMenuOpen(false)}
+                />
               </div>
 
               <Link to={"/cart"} className="relative" data-testid="cart">
@@ -133,13 +168,21 @@ function Header() {
                 <CiSearch size={24} />
               </button>
 
-              <div
-                className="relative cursor-pointer group"
-                onMouseEnter={toggleProfileMenu}
-                onMouseLeave={toggleProfileMenu}
-              >
-                <CiUser size={24} />
-                <ProfileMenu profileMenuOpen={profileMenuOpen} />
+              <div ref={mobileProfileRef} className="relative">
+                <button
+                  type="button"
+                  aria-label={user ? "Mở menu tài khoản" : "Đăng nhập"}
+                  aria-expanded={profileMenuOpen}
+                  onClick={toggleProfileMenu}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-gray-700 transition hover:bg-gray-100 hover:text-[#C62028] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C62028]"
+                >
+                  <CiUser size={24} />
+                </button>
+                <ProfileMenu
+                  profileMenuOpen={profileMenuOpen}
+                  user={user}
+                  onClose={() => setProfileMenuOpen(false)}
+                />
               </div>
 
               <Link to={"/cart"} className="relative" data-testid="cart">
