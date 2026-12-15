@@ -40,10 +40,18 @@ function Header() {
       navigate("/login");
       return;
     }
-    setProfileMenuOpen((prev) => !prev);
-    setMenuMobileOpen(false);
-    setSearchOpen(false);
-  }, [navigate, user]);
+    if (profileMenuOpen) {
+      closeProfileMenu();
+    } else {
+      openProfileMenu();
+    }
+  }, [
+    closeProfileMenu,
+    navigate,
+    openProfileMenu,
+    profileMenuOpen,
+    user,
+  ]);
 
   const totalQuantity = useMemo(() => {
     return (
