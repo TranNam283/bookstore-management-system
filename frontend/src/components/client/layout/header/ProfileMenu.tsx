@@ -15,7 +15,7 @@ function ProfileMenu({ profileMenuOpen }: Props) {
   return (
     <>
       {profileMenuOpen && (
-        <div className="text-[0.9rem] absolute top-full right-0 z-20 bg-white shadow-md rounded-sm overflow-hidden hidden min-w-[125px]">
+        <div className="text-[0.9rem] absolute top-full right-0 z-20 bg-white shadow-md rounded-sm overflow-hidden min-w-[125px]">
           {user ? (
             <>
               <p className="border-b p-2.5 border-gray-200 max-w-[210px] overflow-hidden text-ellipsis whitespace-nowrap text-center">

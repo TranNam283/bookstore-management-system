@@ -22,6 +22,16 @@ function Header() {
   const [menuMobileOpen, setMenuMobileOpen] = useState<boolean>(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState<boolean>(false);
 
+  const openProfileMenu = useCallback(() => {
+    setProfileMenuOpen(true);
+    setMenuMobileOpen(false);
+    setSearchOpen(false);
+  }, []);
+
+  const closeProfileMenu = useCallback(() => {
+    setProfileMenuOpen(false);
+  }, []);
+
   const toggleProfileMenu = useCallback(() => {
     setProfileMenuOpen((prev) => !prev);
     setMenuMobileOpen(false);
@@ -100,8 +110,8 @@ function Header() {
 
               <div
                 className="relative cursor-pointer group"
-                onMouseEnter={toggleProfileMenu}
-                onMouseLeave={toggleProfileMenu}
+                onMouseEnter={openProfileMenu}
+                onMouseLeave={closeProfileMenu}
               >
                 <CiUser size={24} />
                 <ProfileMenu profileMenuOpen={profileMenuOpen} />
@@ -111,9 +121,9 @@ function Header() {
                 <CiShoppingCart size={26} />
 
                 <small
-                  className="absolute flex items-center justify-center 
-    top-[-9px] right-[-11px] 
-    bg-[#C62028] text-white text-[0.7rem] font-medium leading-none 
+                  className="absolute flex items-center justify-center
+    top-[-9px] right-[-11px]
+    bg-[#C62028] text-white text-[0.7rem] font-medium leading-none
     rounded-full w-[20px] h-[20px]"
                 >
                   {totalQuantity}
@@ -135,8 +145,7 @@ function Header() {
 
               <div
                 className="relative cursor-pointer group"
-                onMouseEnter={toggleProfileMenu}
-                onMouseLeave={toggleProfileMenu}
+                onClick={toggleProfileMenu}
               >
                 <CiUser size={24} />
                 <ProfileMenu profileMenuOpen={profileMenuOpen} />
