@@ -343,7 +343,7 @@ class StatisticsServiceTest {
         sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 9))); // năm khác
 
     InvoiceStatisticsService.PivotTable t =
-        invoiceStatisticsService.getProductTable(2025, "quarter", 2025, 2025, "amount", null, 0);
+        invoiceStatisticsService.getProductTable(2025, "amount", null, 0);
     assertEquals(2, t.rows().size());
     assertEquals("hp", t.rows().get(0).key());
     assertEquals(List.of(0d, 0d, 500_000d, 0d), values(t.rows().get(0)));
@@ -355,7 +355,7 @@ class StatisticsServiceTest {
     assertEquals("hp", t.topByColumn().get(1).get("key"));
 
     InvoiceStatisticsService.PivotTable qty =
-        invoiceStatisticsService.getProductTable(2025, "quarter", 2025, 2025, "quantity", null, 1);
+        invoiceStatisticsService.getProductTable(2025, "quantity", null, 1);
     assertEquals(5d, qty.rows().get(0).total());
     assertEquals("Còn lại (1)", qty.rows().get(1).label()); // top 1 + gộp phần còn lại
     assertEquals(9d, qty.grandTotal());
@@ -395,9 +395,9 @@ class StatisticsServiceTest {
                 "abc", 2025, null, null, null, null, null, null, null, null));
   }
 
-  // Sản phẩm theo tháng / năm; ô là tiền nhưng xếp hạng theo số cuốn (rank=quantity)
+  // Ô là tiền nhưng xếp hạng theo số cuốn (rank=quantity), như tab Top 5
   @Test
-  void productTable_shouldGroupByMonthOrYearAndRankByQuantity() {
+  void productTable_shouldRankByQuantity() {
     OrderDetailDTO cheap =
         OrderDetailDTO.builder().bookId("it").title("t-it").quantity(5).lineTotal(50_000d).build();
     givenSales(
@@ -405,31 +405,24 @@ class StatisticsServiceTest {
         sale("B", 3, LocalDate.of(2025, 8, 1), line("hp", 2)),
         sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 1)));
 
-    InvoiceStatisticsService.PivotTable month =
+    InvoiceStatisticsService.PivotTable t =
         invoiceStatisticsService.getTable(
-            "product", 2025, "month", null, null, null, null, "amount", "quantity", 0);
-    assertEquals(12, month.columns().size());
+            "product", 2025, "quarter", null, null, null, null, "amount", "quantity", 0);
+    assertEquals(List.of("Q1", "Q2", "Q3", "Q4"), t.columns());
     assertEquals(
         List.of("it", "hp"),
-        month.rows().stream().map(InvoiceStatisticsService.PivotRow::key).toList());
-    assertEquals(50_000d, month.rows().get(0).values().get(1)); // T2
-    assertEquals(200_000d, month.rows().get(1).values().get(7)); // T8
+        t.rows().stream().map(InvoiceStatisticsService.PivotRow::key).toList());
+    assertEquals(List.of(50_000d, 0d, 0d, 0d), values(t.rows().get(0)));
+    assertEquals(List.of(0d, 0d, 200_000d, 0d), values(t.rows().get(1)));
 
     // không truyền rank: xếp theo chính đại lượng của ô (tiền) -> hp trước
     assertEquals(
         "hp",
         invoiceStatisticsService
-            .getTable("product", 2025, "month", null, null, null, null, "amount", null, 0)
+            .getTable("product", 2025, "quarter", null, null, null, null, "amount", null, 0)
             .rows()
             .get(0)
             .key());
-
-    InvoiceStatisticsService.PivotTable years =
-        invoiceStatisticsService.getTable(
-            "product", 2025, "year", 2024, 2025, null, null, "quantity", null, 0);
-    assertEquals(List.of("2024", "2025"), years.columns());
-    assertEquals(3, years.rows().size());
-    assertEquals(List.of(1d, 0d), values(years.rows().get(2))); // gg chỉ bán năm 2024
   }
 
   @Test
