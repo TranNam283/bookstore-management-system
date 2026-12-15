@@ -9,10 +9,10 @@ import com.bookstore.backend.service.CustomerService;
 import com.bookstore.backend.service.ExcelImportService;
 import com.bookstore.backend.service.ExcelService;
 import com.bookstore.backend.service.ImportReceiptService;
+import com.bookstore.backend.service.InvoiceStatisticsService;
+import com.bookstore.backend.service.InvoiceStatisticsService.PivotTable;
 import com.bookstore.backend.service.OrderService;
 import com.bookstore.backend.service.PdfReportService;
-import com.bookstore.backend.service.StatisticsService;
-import com.bookstore.backend.service.StatisticsService.PivotTable;
 import com.bookstore.backend.utils.CurrentUserResolver;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +43,7 @@ public class ReportController {
   private static final MediaType XLSX =
       MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
-  private final StatisticsService statisticsService;
+  private final InvoiceStatisticsService invoiceStatisticsService;
   private final OrderService orderService;
   private final ImportReceiptService importReceiptService;
   private final CustomerService customerService;
@@ -54,7 +54,7 @@ public class ReportController {
   private final CurrentUserResolver currentUserResolver;
 
   public ReportController(
-      StatisticsService statisticsService,
+      InvoiceStatisticsService invoiceStatisticsService,
       OrderService orderService,
       ImportReceiptService importReceiptService,
       CustomerService customerService,
@@ -63,7 +63,7 @@ public class ReportController {
       ExcelImportService excelImportService,
       PdfReportService pdfReportService,
       CurrentUserResolver currentUserResolver) {
-    this.statisticsService = statisticsService;
+    this.invoiceStatisticsService = invoiceStatisticsService;
     this.orderService = orderService;
     this.importReceiptService = importReceiptService;
     this.customerService = customerService;
@@ -109,7 +109,7 @@ public class ReportController {
       @RequestParam(required = false) String rank,
       @RequestParam(required = false) Integer top) {
     PivotTable table =
-        statisticsService.getTable(
+        invoiceStatisticsService.getTable(
             type, year, by, fromYear, toYear, fromDate, toDate, measure, rank, top);
     return file(excelService.writePivot(table), "thong-ke-" + type + "-" + stamp() + ".xlsx", XLSX);
   }
@@ -131,7 +131,7 @@ public class ReportController {
       @RequestParam(required = false) Integer top,
       @RequestHeader(value = "Authorization", required = false) String authHeader) {
     PivotTable table =
-        statisticsService.getTable(
+        invoiceStatisticsService.getTable(
             type, year, by, fromYear, toYear, fromDate, toDate, measure, rank, top);
     String preparedBy =
         currentUserResolver

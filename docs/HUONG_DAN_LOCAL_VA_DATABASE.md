@@ -48,6 +48,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V4__kho_hang_nha_cung_cap_lich_su.sql"
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V5__vai_tro_nhan_vien.sql"
 mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V6__khuyen_mai_voucher.sql"
+mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/migrations/V7__khuyen_mai_hoa_don.sql"
 ```
 
 | File | Nội dung |
@@ -57,6 +58,7 @@ mysql -u root -p bookstore_dev -e "source D:/Downloads/bookstore-ecommerce/db/mi
 | V4 | Nhà cung cấp, phiếu xuất kho, thẻ kho (`stock_movement`), lịch sử trạng thái hóa đơn, hủy phiếu nhập |
 | V5 | Vai trò nhân viên (0 quản trị, 1 bán hàng, 2 kho), thêm tài khoản quản trị và nhân viên kho để demo |
 | V6 | Khuyến mãi (`promotion`, `promotion_category`, `promotion_book`), voucher (`voucher`, `voucher_usage`), `orders.voucher_*`, `orderdetail.promotion_id`; dữ liệu mẫu 4 chương trình, 5 voucher |
+| V7 | Khuyến mãi theo hóa đơn (`promotion.scope = ORDER`, `promotion.min_order_value`, `orders.order_promotion_id`, `orders.order_discount`); dữ liệu mẫu 2 chương trình HD-300K, HD-500K |
 
 > PowerShell không hỗ trợ `mysql ... < file.sql`, vì vậy dùng `-e "source đường/dẫn.sql"` (đường dẫn dùng dấu `/`).
 

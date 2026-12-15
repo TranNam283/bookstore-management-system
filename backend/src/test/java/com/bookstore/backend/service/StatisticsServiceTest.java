@@ -32,6 +32,7 @@ class StatisticsServiceTest {
   @Mock private BookService bookService;
 
   @InjectMocks private StatisticsService statisticsService;
+  @InjectMocks private InvoiceStatisticsService invoiceStatisticsService;
 
   private static OrderDTO order(
       String code, int status, double total, String date, String staffId, int qty) {
@@ -206,20 +207,21 @@ class StatisticsServiceTest {
 
   // ------------------------------------------------------------ bảng thống kê theo mẫu
 
-  private static List<Double> values(StatisticsService.PivotRow row) {
+  private static List<Double> values(InvoiceStatisticsService.PivotRow row) {
     return row.values();
   }
 
   // Mẫu b: Thu / Chi / Lợi nhuận x Q1..Q4 + TC của năm 2025
   @Test
   void financeTable_shouldMatchBoardLayout() {
-    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "quarter", 2025, 2025);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getFinanceTable(2025, "quarter", 2025, 2025);
 
     assertEquals(List.of("Q1", "Q2", "Q3", "Q4"), t.columns());
     assertEquals(3, t.rows().size());
-    StatisticsService.PivotRow revenue = t.rows().get(0);
-    StatisticsService.PivotRow cost = t.rows().get(1);
-    StatisticsService.PivotRow profit = t.rows().get(2);
+    InvoiceStatisticsService.PivotRow revenue = t.rows().get(0);
+    InvoiceStatisticsService.PivotRow cost = t.rows().get(1);
+    InvoiceStatisticsService.PivotRow profit = t.rows().get(2);
     assertEquals(List.of(400_000d, 500_000d, 0d, 200_000d), values(revenue));
     assertEquals(1_100_000d, revenue.total());
     assertEquals(List.of(150_000d, 100_000d, 0d, 0d), values(cost));
@@ -230,7 +232,8 @@ class StatisticsServiceTest {
   // Mẫu b theo năm: cột là các năm, chỉ tính đơn giao thành công và phiếu nhập trong khoảng năm
   @Test
   void financeTable_byYear_shouldPutYearsAsColumns() {
-    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "year", 2024, 2026);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getFinanceTable(2025, "year", 2024, 2026);
 
     assertEquals(List.of("2024", "2025", "2026"), t.columns());
     assertEquals("Năm", t.rowHeader());
@@ -244,7 +247,8 @@ class StatisticsServiceTest {
   // Theo tháng: 12 cột T1..T12, lợi nhuận từng tháng = thu - chi
   @Test
   void financeTable_byMonth_shouldHaveTwelveColumns() {
-    StatisticsService.PivotTable t = statisticsService.getFinanceTable(2025, "month", 2025, 2025);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getFinanceTable(2025, "month", 2025, 2025);
 
     assertEquals(12, t.columns().size());
     assertEquals("Năm 2025", t.rowHeader());
@@ -255,8 +259,8 @@ class StatisticsServiceTest {
   // Theo khoảng thời gian (tính cả 2 ngày): chỉ ba con số tổng, không chia theo kỳ
   @Test
   void financeTable_byDateRange_shouldOnlyShowTotals() {
-    StatisticsService.PivotTable t =
-        statisticsService.getTable(
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getTable(
             "finance",
             null,
             "range",
@@ -285,8 +289,8 @@ class StatisticsServiceTest {
   // Ngày đầu và ngày cuối của khoảng đều được tính; lợi nhuận có thể âm
   @Test
   void financeTable_byDateRange_shouldIncludeBothEnds() {
-    StatisticsService.PivotTable t =
-        statisticsService.getFinanceTable(
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getFinanceTable(
             LocalDate.parse("2025-01-05"), LocalDate.parse("2025-01-15"));
 
     assertEquals(100_000d, t.rows().get(0).total()); // O1 ngày 15/01
@@ -295,14 +299,15 @@ class StatisticsServiceTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            statisticsService.getFinanceTable(
+            invoiceStatisticsService.getFinanceTable(
                 LocalDate.parse("2025-05-01"), LocalDate.parse("2025-01-01")));
   }
 
   // Mẫu c: nhân viên x năm, sắp theo TC, có dòng TC
   @Test
   void staffTable_shouldGroupByStaffAndYear() {
-    StatisticsService.PivotTable t = statisticsService.getStaffTable(2024, "year", 2024, 2025);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getStaffTable(2024, "year", 2024, 2025);
 
     assertEquals(List.of("2024", "2025"), t.columns());
     assertEquals("s1", t.rows().get(0).key());
@@ -317,7 +322,8 @@ class StatisticsServiceTest {
   // Mẫu 2 theo quý: nhân viên x Q1..Q4 của một năm, ô góc là năm
   @Test
   void staffTable_byQuarter_shouldGroupByStaffAndQuarter() {
-    StatisticsService.PivotTable t = statisticsService.getStaffTable(2025, "quarter", 0, 0);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getStaffTable(2025, "quarter", 0, 0);
 
     assertEquals(List.of("Q1", "Q2", "Q3", "Q4"), t.columns());
     assertEquals("Năm 2025", t.rowHeader());
@@ -336,8 +342,8 @@ class StatisticsServiceTest {
         sale("C", 4, LocalDate.of(2025, 8, 2), line("hp", 9)), // đã hủy
         sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 9))); // năm khác
 
-    StatisticsService.PivotTable t =
-        statisticsService.getProductTable(2025, "quarter", 2025, 2025, "amount", null, 0);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getProductTable(2025, "quarter", 2025, 2025, "amount", null, 0);
     assertEquals(2, t.rows().size());
     assertEquals("hp", t.rows().get(0).key());
     assertEquals(List.of(0d, 0d, 500_000d, 0d), values(t.rows().get(0)));
@@ -348,8 +354,8 @@ class StatisticsServiceTest {
     assertEquals("it", t.topByColumn().get(0).get("key"));
     assertEquals("hp", t.topByColumn().get(1).get("key"));
 
-    StatisticsService.PivotTable qty =
-        statisticsService.getProductTable(2025, "quarter", 2025, 2025, "quantity", null, 1);
+    InvoiceStatisticsService.PivotTable qty =
+        invoiceStatisticsService.getProductTable(2025, "quarter", 2025, 2025, "quantity", null, 1);
     assertEquals(5d, qty.rows().get(0).total());
     assertEquals("Còn lại (1)", qty.rows().get(1).label()); // top 1 + gộp phần còn lại
     assertEquals(9d, qty.grandTotal());
@@ -369,13 +375,14 @@ class StatisticsServiceTest {
     c.setFullname("Bình");
     when(orderService.getCachedOrders()).thenReturn(List.of(a, b, c));
 
-    StatisticsService.PivotTable t = statisticsService.getCustomerTable(2025, "quarter", 0, 0, 0);
+    InvoiceStatisticsService.PivotTable t =
+        invoiceStatisticsService.getCustomerTable(2025, "quarter", 0, 0, 0);
     assertEquals("an@gmail.com", t.rows().get(0).key());
     assertEquals(List.of(100_000d, 0d, 300_000d, 0d), values(t.rows().get(0)));
     assertEquals(650_000d, t.grandTotal());
 
-    StatisticsService.PivotTable years =
-        statisticsService.getCustomerTable(0, "year", 2024, 2025, 0);
+    InvoiceStatisticsService.PivotTable years =
+        invoiceStatisticsService.getCustomerTable(0, "year", 2024, 2025, 0);
     assertEquals(List.of("2024", "2025"), years.columns());
   }
 
@@ -384,7 +391,7 @@ class StatisticsServiceTest {
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            statisticsService.getTable(
+            invoiceStatisticsService.getTable(
                 "abc", 2025, null, null, null, null, null, null, null, null));
   }
 
@@ -398,26 +405,27 @@ class StatisticsServiceTest {
         sale("B", 3, LocalDate.of(2025, 8, 1), line("hp", 2)),
         sale("D", 3, LocalDate.of(2024, 8, 2), line("gg", 1)));
 
-    StatisticsService.PivotTable month =
-        statisticsService.getTable(
+    InvoiceStatisticsService.PivotTable month =
+        invoiceStatisticsService.getTable(
             "product", 2025, "month", null, null, null, null, "amount", "quantity", 0);
     assertEquals(12, month.columns().size());
     assertEquals(
-        List.of("it", "hp"), month.rows().stream().map(StatisticsService.PivotRow::key).toList());
+        List.of("it", "hp"),
+        month.rows().stream().map(InvoiceStatisticsService.PivotRow::key).toList());
     assertEquals(50_000d, month.rows().get(0).values().get(1)); // T2
     assertEquals(200_000d, month.rows().get(1).values().get(7)); // T8
 
     // không truyền rank: xếp theo chính đại lượng của ô (tiền) -> hp trước
     assertEquals(
         "hp",
-        statisticsService
+        invoiceStatisticsService
             .getTable("product", 2025, "month", null, null, null, null, "amount", null, 0)
             .rows()
             .get(0)
             .key());
 
-    StatisticsService.PivotTable years =
-        statisticsService.getTable(
+    InvoiceStatisticsService.PivotTable years =
+        invoiceStatisticsService.getTable(
             "product", 2025, "year", 2024, 2025, null, null, "quantity", null, 0);
     assertEquals(List.of("2024", "2025"), years.columns());
     assertEquals(3, years.rows().size());

@@ -22,7 +22,7 @@
 - [ ] Chạy local: `powershell -ExecutionPolicy Bypass -File .\chay-local.ps1` (hoặc 2 terminal, xem `docs/HUONG_DAN_LOCAL_VA_DATABASE.md`). Mở http://localhost:5173/admin/login.
 - [ ] Đăng nhập **`quanly@bookstore.vn` / `123456`** (quản trị). Mở sẵn một tab trình duyệt khác với tài khoản khách `minhanh.pham01@gmail.com` / `123456` để demo voucher ở trang thanh toán.
 - [ ] Mở sẵn MySQL Workbench, kết nối `bookstore_dev`, mở file `db/demo_queries.sql` (mục 12, 13 là khuyến mãi và bảng thống kê đúng mẫu).
-- [ ] Mở VS Code ở 4 file: `BE/service/StatisticsService.java`, `BE/utils/AdvancedFilter.java`, `BE/cache/ListCache.java`, `BE/service/VoucherService.java`.
+- [ ] Mở VS Code ở 4 file: `BE/service/InvoiceStatisticsService.java`, `BE/utils/AdvancedFilter.java`, `BE/cache/ListCache.java`, `BE/service/VoucherService.java`.
 - [ ] Bản vẽ CSDL trên giấy (24 bảng).
 - [ ] Kiểm tra console backend đang bật `show-sql`, để chứng minh khi tìm kiếm không có câu `select` mới.
 
@@ -68,7 +68,7 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 
 - **Model**: `entities/` (Order, OrderDetail, Promotion, Voucher...) và `repository/`. DTO (`dto/`) là dữ liệu trả cho View.
 - **View**: React, thư mục `FE/components/admin/...`, `FE/components/client/...`.
-- **Controller**: `@RestController`, ví dụ `BE/controller/StatisticsController.java:48` (bảng thống kê theo mẫu).
+- **Controller**: `@RestController`, ví dụ `BE/controller/StatisticsController.java:52` (bảng thống kê theo mẫu).
 - Ví dụ đường đi khi đặt hàng: `OrderController.createOrder` (`BE/controller/OrderController.java:96`) → `OrderService.createOrder` (`BE/service/OrderService.java:519`) → `orderRepository.save` → bảng `orders` + `orderdetail`.
 
 ### ① Dòng code chạy câu truy vấn
@@ -116,18 +116,19 @@ Entity (BE/entities/*.java) ↔ MySQL            ← MODEL: mỗi entity ánh x�
 
 ### ⑤ Thống kê (bảng đúng mẫu trên bảng)
 
-- Hàm dùng chung `pivotRows` ở `BE/service/StatisticsService.java:420` (code ở mục 5.1).
+- Toàn bộ code 4 tab "Tổng tiền hóa đơn theo thời gian / nhân viên / khách hàng / sản phẩm" nằm trong một file riêng: `BE/service/InvoiceStatisticsService.java`.
+- Hàm dùng chung `pivotRows` ở `BE/service/InvoiceStatisticsService.java:75` (code ở mục 5.1).
 - Các bảng:
 
 | Mẫu | Hàm | Hàng | Cột | Giá trị |
 |---|---|---|---|---|
-| a) từ ngày a đến ngày b | `getFinanceTable(fromDate, toDate)` (`:572`) | Thu / Chi / LN | (chỉ cột tổng) | `orders.total`, `import_receipt.total_amount` |
-| b) Thu – Chi – Lợi nhuận | `getFinanceTable` (`:546`) | Thu / Chi / LN | Q1..Q4 (hoặc T1..T12) | `orders.total`, `import_receipt.total_amount` |
-| c) NV × năm | `getStaffTable` (`:688`) | nhân viên xác nhận | năm | `orders.total` |
-| d) SP × quý (top quý) | `getProductTable` (`:723`) | sách | Q1..Q4 | `orderdetail.line_total` |
-| KH × quý / năm | `getCustomerTable` (`:803`) | khách | quý / năm | `orders.total` |
+| a) từ ngày a đến ngày b | `getFinanceTable(fromDate, toDate)` (`:227`) | Thu / Chi / LN | (chỉ cột tổng) | `orders.total`, `import_receipt.total_amount` |
+| b) Thu – Chi – Lợi nhuận | `getFinanceTable` (`:201`) | Thu / Chi / LN | Q1..Q4 (hoặc T1..T12) | `orders.total`, `import_receipt.total_amount` |
+| c) NV × năm | `getStaffTable` (`:343`) | nhân viên xác nhận | năm | `orders.total` |
+| d) SP × quý (top quý) | `getProductTable` (`:378`) | sách | Q1..Q4 | `orderdetail.line_total` |
+| KH × quý / năm | `getCustomerTable` (`:458`) | khách | quý / năm | `orders.total` |
 
-- API: `GET /api/statistics/table/{finance|staff|product|customer}` (`BE/controller/StatisticsController.java:48`).
+- API: `GET /api/statistics/table/{finance|staff|product|customer}` (`BE/controller/StatisticsController.java:52`).
 - Doanh thu chỉ tính hóa đơn **giao thành công (status = 3)**. Tổng chi chỉ tính phiếu nhập **còn hiệu lực (status = 1)**.
 - Đối chiếu bằng SQL: `db/demo_queries.sql` mục 13 (ra đúng từng số như giao diện).
 
@@ -202,7 +203,7 @@ Danh sách hóa đơn trên RAM đã kèm sẵn chi tiết từng dòng, nên ch
 
 ## 5. Gói 7: code lại thống kê trước mặt cô
 
-### 5.1 Hàm bảng chéo đang dùng (`BE/service/StatisticsService.java:420`)
+### 5.1 Hàm bảng chéo đang dùng (`BE/service/InvoiceStatisticsService.java:75`)
 
 ```java
 static <T> List<PivotRow> pivotRows(
@@ -246,7 +247,7 @@ pivotRows(
 
 ### 5.2 Bài luyện: viết lại từ đầu, không dùng hàm có sẵn (khoảng 25 dòng)
 
-Khi cô yêu cầu "code lại thống kê tổng tiền hóa đơn theo nhân viên và năm", viết vào `StatisticsService` (hoặc một class mới) như sau. Luyện gõ tay cho thuộc.
+Khi cô yêu cầu "code lại thống kê tổng tiền hóa đơn theo nhân viên và năm", viết vào `InvoiceStatisticsService` (hoặc một class mới) như sau. Luyện gõ tay cho thuộc.
 
 ```java
 /** Thống kê tổng tiền hóa đơn theo nhân viên và năm (mẫu c) - viết lại không dùng hàm chung. */
@@ -332,7 +333,7 @@ Cách trả lời một dòng: **(1) dòng này làm gì → (2) dữ liệu và
 - `@Transactional` → "Mọi lệnh ghi trong hàm là một giao dịch: lỗi ở đâu thì quay lại hết."
 - `cacheRegistry.invalidate(CacheNames.PROMOTIONS)` → "Có thay đổi thì xóa cache để lần sau đọc DB mới."
 
-Các file nên đọc kỹ từng dòng: `ListCache.java` (60 dòng), `AdvancedFilter.java` (phần lọc), `StatisticsService.java` (phần bảng chéo, từ dòng 400), `VoucherService.java` (validate / recordUsage / release), `PromotionService.java` (discountFor), `Order.recalculateTotals`.
+Các file nên đọc kỹ từng dòng: `ListCache.java` (60 dòng), `AdvancedFilter.java` (phần lọc), `InvoiceStatisticsService.java` (cả file: 4 tab thống kê), `VoucherService.java` (validate / recordUsage / release), `PromotionService.java` (discountFor), `Order.recalculateTotals`.
 
 ---
 

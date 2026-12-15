@@ -1,7 +1,7 @@
 package com.bookstore.backend.service;
 
-import com.bookstore.backend.service.StatisticsService.PivotRow;
-import com.bookstore.backend.service.StatisticsService.PivotTable;
+import com.bookstore.backend.service.InvoiceStatisticsService.PivotRow;
+import com.bookstore.backend.service.InvoiceStatisticsService.PivotTable;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
