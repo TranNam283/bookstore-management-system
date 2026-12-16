@@ -15,7 +15,6 @@ import com.bookstore.backend.entities.Cart;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
-import com.bookstore.backend.entities.Shipment;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
@@ -27,7 +26,6 @@ import com.bookstore.backend.service.VoucherService.VoucherQuote;
 import com.bookstore.backend.utils.AdvancedFilter;
 import com.bookstore.backend.utils.OrderStatus;
 import com.bookstore.backend.utils.OrderStatus.Actor;
-import com.bookstore.backend.utils.ShipmentMapper;
 import com.bookstore.backend.utils.ValidationUtils;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.Instant;
@@ -73,7 +71,7 @@ public class OrderService {
       Map.of(
           0, "Chờ xác nhận",
           1, "Xác nhận đơn hàng",
-          2, "Đơn vị vận chuyển đã lấy hàng",
+          2, "Bắt đầu giao hàng",
           3, "Giao hàng thành công",
           4, "Hủy đơn hàng",
           5, "Duyệt trả hàng",
@@ -210,7 +208,6 @@ public class OrderService {
     dto.setExportReceiptCode(
         order.getExportReceipt() != null ? order.getExportReceipt().getReceiptCode() : null);
     dto.setAccountEmail(order.getUser() != null ? order.getUser().getEmail() : null);
-    dto.setShipment(ShipmentMapper.toDTO(order.getShipment(), false));
     dto.setCancelReason(order.getCancelReason());
     dto.setCancelledBy(order.getCancelledBy());
     dto.setDeliveredAt(order.getDeliveredAt());
@@ -263,7 +260,6 @@ public class OrderService {
     // đơn hàng thay đổi -> tồn kho / số lượng bán của sách cũng thay đổi
     cacheRegistry.invalidate(CacheNames.ORDERS, CacheNames.BOOKS);
   }
-
 
   private static AdvancedFilter<OrderDTO> buildOrderFilter() {
     return new AdvancedFilter<OrderDTO>()
@@ -471,10 +467,9 @@ public class OrderService {
     order.addHistory(from, to, actor == Actor.STAFF ? staff : null, note, actor.name());
     Order saved = orderRepository.save(order);
 
-    // đơn vị vận chuyển lấy hàng -> hàng rời kho -> lập phiếu xuất kho bán hàng
+    // giao hàng -> hàng rời kho -> lập phiếu xuất kho bán hàng
     if (to == OrderStatus.SHIPPING) {
-      User handover = order.getShipment() != null ? order.getShipment().getCreatedBy() : staff;
-      exportReceiptService.createForOrder(saved, handover);
+      exportReceiptService.createForOrder(saved, staff);
     }
     invalidateCaches();
     return saved;
@@ -536,23 +531,22 @@ public class OrderService {
             .build());
   }
 
-  /** Giao thành công đơn COD: đơn vị vận chuyển đã thu hộ tiền của khách -> ghi nhận thanh toán. */
+  /** Giao thành công đơn COD: đã thu tiền mặt của khách -> ghi nhận thanh toán. */
   private void recordCodCollected(Order order) {
     if (!"cod".equalsIgnoreCase(order.getPaymethod())) {
       return;
     }
-    Shipment shipment = order.getShipment();
     paymentRepository.save(
         Payment.builder()
             .order(order)
             .paymethod("cod")
             .amount(nz(order.getTotal()))
-            .transactionId(shipment != null ? shipment.getTrackingCode() : null)
+            .transactionId(order.getOrderCode())
             .status(PAYMENT_SUCCESS)
             .build());
   }
 
-  /** Hủy đơn: ghi lý do và người hủy; vận đơn chưa lấy hàng thì hủy luôn vận đơn. */
+  /** Hủy đơn: ghi lý do và người hủy. */
   private Order cancel(Order order, Actor actor, User staff, String reason) {
     String why = reason == null || reason.isBlank() ? null : reason.trim();
     if (why == null) {
@@ -568,12 +562,6 @@ public class OrderService {
     }
     order.setCancelReason(why);
     order.setCancelledBy(actor.name());
-    Shipment shipment = order.getShipment();
-    if (shipment != null && shipment.canMoveTo(Shipment.CANCELLED)) {
-      shipment.setStatus(Shipment.CANCELLED);
-      shipment.addEvent(
-          Shipment.CANCELLED, "Cửa hàng hủy vận đơn trước khi lấy hàng", null, LocalDateTime.now());
-    }
     return changeStatus(
         order, OrderStatus.CANCELLED, actor, staff, actor.label() + " hủy đơn: " + why);
   }
@@ -591,9 +579,9 @@ public class OrderService {
   }
 
   /**
-   * Nhân viên chỉ làm các bước của cửa hàng: xác nhận đơn (0 -> 1) và hủy đơn khi chưa giao cho đơn
-   * vị vận chuyển. "Đang giao" / "Giao thành công" / "Giao thất bại" do đơn vị vận chuyển báo về;
-   * "Trả hàng" bắt đầu từ yêu cầu của khách.
+   * Nhân viên xử lý đơn lần lượt từng bước: xác nhận (0 -> 1), giao hàng (1 -> 2), giao thành công
+   * / giao thất bại (2 -> 3 / 6), hủy khi chưa giao. Không nhảy bước, không quay lui. "Trả hàng"
+   * bắt đầu từ yêu cầu của khách. {@code reason}: lý do hủy / lý do giao thất bại.
    */
   @Transactional
   public OrderDTO updateOrderStatus(String orderId, Integer status, String staffId, String reason) {
@@ -614,7 +602,11 @@ public class OrderService {
           "Trả hàng bắt đầu từ yêu cầu của khách: khi khách gửi yêu cầu, dùng nút \"Duyệt trả"
               + " hàng\"");
     }
-    return convertToDTO(changeStatus(order, status, Actor.STAFF, staff, STATUS_NOTE.get(status)));
+    String note = STATUS_NOTE.get(status);
+    if (status == OrderStatus.DELIVERY_FAILED && reason != null && !reason.isBlank()) {
+      note = note + ": " + reason.trim();
+    }
+    return convertToDTO(changeStatus(order, status, Actor.STAFF, staff, note));
   }
 
   /**
@@ -708,14 +700,6 @@ public class OrderService {
     Order saved = orderRepository.save(order);
     invalidateCaches();
     return convertToDTO(saved);
-  }
-
-  // ----------------------------------------------------- đơn vị vận chuyển (bên thứ 3)
-
-  /** Đơn vị vận chuyển báo về: lấy hàng (-> Đang giao), giao thành công, giao thất bại. */
-  @Transactional
-  public Order applyCarrierStatus(Order order, int to, String note) {
-    return changeStatus(order, to, Actor.CARRIER, null, note);
   }
 
   public OrderDTO toDTO(Order order) {

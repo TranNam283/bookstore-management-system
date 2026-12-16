@@ -9,18 +9,18 @@ import java.util.Set;
  *
  * <pre>
  *  -1 Chờ thanh toán  --(cổng thanh toán báo thành công)------------> 0 Chờ xác nhận
- *   0 Chờ xác nhận    --(nhân viên xác nhận)-------------------------> 1 Đã xác nhận (chờ lấy hàng)
- *   1 Đã xác nhận     --(đơn vị vận chuyển lấy hàng)----------------> 2 Đang giao
- *   2 Đang giao       --(đơn vị vận chuyển giao thành công)--------> 3 Giao thành công
- *   2 Đang giao       --(đơn vị vận chuyển giao thất bại, hoàn hàng)-> 6 Giao thất bại
+ *   0 Chờ xác nhận    --(nhân viên xác nhận)-------------------------> 1 Đã xác nhận
+ *   1 Đã xác nhận     --(nhân viên giao hàng)------------------------> 2 Đang giao
+ *   2 Đang giao       --(nhân viên: giao thành công)-----------------> 3 Giao thành công
+ *   2 Đang giao       --(nhân viên: giao thất bại, hàng về kho)------> 6 Giao thất bại
  *   3 Giao thành công --(nhân viên duyệt yêu cầu trả hàng của khách)-> 5 Trả hàng
  *  -1, 0              --(khách hủy)----------------------------------> 4 Đã hủy
- *   0, 1              --(nhân viên hủy, khi chưa giao cho ĐVVC)-----> 4 Đã hủy
+ *   0, 1              --(nhân viên hủy, khi chưa giao hàng)----------> 4 Đã hủy
  *  -1                 --(hệ thống: quá hạn thanh toán / cổng thanh toán: hết hàng)--> 4 Đã hủy
  * </pre>
  *
- * Nhân viên KHÔNG tự chuyển "Đang giao" / "Giao thành công": hai trạng thái này do đơn vị vận
- * chuyển (bên thứ 3) báo về qua webhook.
+ * Mỗi bước chỉ đi tới bước kế tiếp: không nhảy bước (Chờ xác nhận -> Giao thành công), không quay
+ * lui, không đổi đơn đã kết thúc.
  */
 public final class OrderStatus {
 
@@ -37,7 +37,6 @@ public final class OrderStatus {
   public enum Actor {
     CUSTOMER("Khách hàng"),
     STAFF("Nhân viên"),
-    CARRIER("Đơn vị vận chuyển"),
     PAYMENT("Cổng thanh toán"),
     SYSTEM("Hệ thống");
 
@@ -70,10 +69,9 @@ public final class OrderStatus {
           Actor.STAFF,
               Map.of(
                   PENDING, Set.of(CONFIRMED, CANCELLED),
-                  CONFIRMED, Set.of(CANCELLED),
+                  CONFIRMED, Set.of(SHIPPING, CANCELLED),
+                  SHIPPING, Set.of(DELIVERED, DELIVERY_FAILED),
                   DELIVERED, Set.of(RETURNED)),
-          Actor.CARRIER,
-              Map.of(CONFIRMED, Set.of(SHIPPING), SHIPPING, Set.of(DELIVERED, DELIVERY_FAILED)),
           Actor.PAYMENT, Map.of(AWAITING_PAYMENT, Set.of(PENDING, CANCELLED)),
           Actor.SYSTEM, Map.of(AWAITING_PAYMENT, Set.of(CANCELLED)));
 
@@ -106,25 +104,25 @@ public final class OrderStatus {
     if (isFinal(from)) {
       return "Đơn hàng đã ở trạng thái \"" + name(from) + "\", không thể đổi trạng thái";
     }
-    if (actor == Actor.STAFF && (to == SHIPPING || to == DELIVERED || to == DELIVERY_FAILED)) {
-      return "Trạng thái \""
-          + name(to)
-          + "\" do đơn vị vận chuyển cập nhật khi lấy hàng / giao hàng, nhân viên không chuyển"
-          + " thủ công. Hãy tạo vận đơn để bàn giao đơn cho đơn vị vận chuyển";
-    }
     if (actor == Actor.STAFF && from == AWAITING_PAYMENT) {
       return "Đơn chưa thanh toán: chỉ chuyển sang \"Chờ xác nhận\" khi cổng thanh toán báo"
           + " thanh toán thành công";
     }
     if (actor == Actor.STAFF && to == CANCELLED && from >= SHIPPING) {
-      return "Đơn đã giao cho đơn vị vận chuyển, không thể hủy";
+      return "Đơn đang giao / đã giao, không thể hủy. Giao không được thì chọn \"Giao thất bại\"";
+    }
+    if (actor == Actor.STAFF && to > from && to != CANCELLED) {
+      return "Phải làm lần lượt từng bước: đơn đang \""
+          + name(from)
+          + "\", chưa thể chuyển sang \""
+          + name(to)
+          + "\"";
     }
     if (actor == Actor.CUSTOMER && to == CANCELLED) {
       return from == CONFIRMED
           ? "Đơn đã được cửa hàng xác nhận và đang chuẩn bị giao, bạn không thể tự hủy. Vui lòng"
               + " liên hệ cửa hàng"
-          : "Đơn đã giao cho đơn vị vận chuyển, không thể hủy. Bạn có thể yêu cầu trả hàng sau"
-              + " khi nhận hàng";
+          : "Đơn đang được giao, không thể hủy. Bạn có thể yêu cầu trả hàng sau khi nhận hàng";
     }
     return "Không thể chuyển đơn từ \"" + name(from) + "\" sang \"" + name(to) + "\"";
   }

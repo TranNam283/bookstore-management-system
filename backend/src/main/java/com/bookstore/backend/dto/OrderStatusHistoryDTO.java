@@ -14,7 +14,7 @@ public class OrderStatusHistoryDTO {
   private Integer fromStatus;
   private Integer toStatus;
   private String staffName;
-  private String actor; // CUSTOMER / STAFF / CARRIER / PAYMENT / SYSTEM
+  private String actor; // CUSTOMER / STAFF / PAYMENT / SYSTEM
   private String note;
   private LocalDateTime createdAt;
 }

@@ -168,26 +168,13 @@ class OrderFlowIntegrationTest {
             .header("Authorization", bearer(staff)));
   }
 
-  private String createShipment(String orderId) throws Exception {
-    return json(mockMvc
-            .perform(post("/api/shipping/orders/" + orderId).header("Authorization", bearer(staff)))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.status").value(1))
-            .andExpect(jsonPath("$.shipment.status").value("READY_TO_PICK")))
-        .at("/shipment/trackingCode")
-        .asText();
-  }
-
-  private ResultActions carrierReports(String trackingCode, String status, String note)
+  private ResultActions staffSetsStatus(String orderId, int status, String reason)
       throws Exception {
     return mockMvc.perform(
-        post("/api/carrier-sim/shipments/" + trackingCode + "/events")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(
-                mapper.writeValueAsString(
-                    note == null
-                        ? Map.of("status", status, "location", "Buu cuc Ha Noi")
-                        : Map.of("status", status, "location", "Buu cuc Ha Noi", "note", note))));
+        put("/api/order/" + orderId)
+            .param("status", String.valueOf(status))
+            .param("reason", reason)
+            .header("Authorization", bearer(staff)));
   }
 
   // JPA ghi xuống DB khi flush: đẩy các thay đổi trong transaction xuống H2 trước khi đếm bằng SQL
@@ -221,29 +208,25 @@ class OrderFlowIntegrationTest {
         .andExpect(jsonPath("$.status").value(1))
         .andExpect(jsonPath("$.staffName").value("Nhan Vien Ban Hang"));
 
-    // nhân viên không tự chuyển "Đang giao"
-    staffSetsStatus(id, 2)
+    // không nhảy bước: đã xác nhận thì chưa báo "Giao thành công" ngay được
+    staffSetsStatus(id, 3)
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.message").value(Matchers.containsString("đơn vị vận chuyển")));
+        .andExpect(jsonPath("$.message").value(Matchers.containsString("từng bước")));
 
-    String tracking = createShipment(id);
-
-    carrierReports(tracking, "PICKED_UP", null)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value("PICKED_UP"))
-        .andExpect(jsonPath("$.orderStatus").value(2));
+    // nhân viên giao hàng -> "Đang giao", tự lập phiếu xuất kho
+    staffSetsStatus(id, 2).andExpect(status().isOk()).andExpect(jsonPath("$.status").value(2));
     mockMvc
         .perform(get("/api/order/" + id))
         .andExpect(jsonPath("$.status").value(2))
         .andExpect(jsonPath("$.exportReceiptCode").isNotEmpty());
 
-    carrierReports(tracking, "DELIVERED", null).andExpect(status().isOk());
+    // giao thành công -> ghi ngày giao, ghi nhận tiền mặt COD đã thu
+    staffSetsStatus(id, 3).andExpect(status().isOk());
     mockMvc
         .perform(get("/api/order/" + id))
         .andExpect(jsonPath("$.status").value(3))
-        .andExpect(jsonPath("$.deliveredAt").isNotEmpty())
-        .andExpect(jsonPath("$.shipment.events.length()").value(3));
-    assertEquals(1, payments(id, 1)); // ĐVVC đã thu hộ COD
+        .andExpect(jsonPath("$.deliveredAt").isNotEmpty());
+    assertEquals(1, payments(id, 1));
 
     // khách yêu cầu trả hàng -> nhân viên duyệt -> hoàn kho + hoàn tiền
     mockMvc
@@ -363,34 +346,13 @@ class OrderFlowIntegrationTest {
     JsonNode order = placeOrder("cod", 4);
     String id = order.get("id").asText();
     staffSetsStatus(id, 1).andExpect(status().isOk());
-    String tracking = createShipment(id);
-    carrierReports(tracking, "PICKED_UP", null).andExpect(status().isOk());
+    staffSetsStatus(id, 2).andExpect(status().isOk());
     assertEquals(6, stock());
 
-    carrierReports(tracking, "FAILED", "Khach khong nghe may")
+    staffSetsStatus(id, 6, "Khach khong nghe may")
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.orderStatus").value(6));
+        .andExpect(jsonPath("$.status").value(6));
     assertEquals(10, stock());
     assertEquals(0, payments(id, 1));
-  }
-
-  // Webhook không có chữ ký đúng -> 400, đơn không đổi
-  @Test
-  void webhook_withoutValidSignature_shouldBeRejected() throws Exception {
-    JsonNode order = placeOrder("cod", 1);
-    String id = order.get("id").asText();
-    staffSetsStatus(id, 1).andExpect(status().isOk());
-    String tracking = createShipment(id);
-
-    mockMvc
-        .perform(
-            post("/api/shipping/webhook")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    "{\"trackingCode\":\""
-                        + tracking
-                        + "\",\"status\":\"PICKED_UP\",\"signature\":\"forged\"}"))
-        .andExpect(status().isBadRequest());
-    mockMvc.perform(get("/api/order/" + id)).andExpect(jsonPath("$.status").value(1));
   }
 }

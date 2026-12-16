@@ -38,7 +38,6 @@ public class OrderDTO {
   private List<OrderDetailDTO> items;
   private List<OrderStatusHistoryDTO> history; // lịch sử trạng thái
   private String exportReceiptCode; // phiếu xuất kho bán hàng
-  private ShipmentDTO shipment; // vận đơn giao cho đơn vị vận chuyển
   private String cancelReason; // lý do hủy
   private String cancelledBy; // ai hủy: CUSTOMER / STAFF / PAYMENT / SYSTEM
   private LocalDateTime deliveredAt; // thời điểm giao thành công

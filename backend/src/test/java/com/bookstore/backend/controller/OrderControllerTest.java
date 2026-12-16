@@ -272,19 +272,17 @@ class OrderControllerTest {
         .andExpect(jsonPath("$.cancelledBy").value("CUSTOMER"));
   }
 
-  // Nhân viên bấm chuyển "Đang giao" -> 409 kèm lý do (trạng thái này do ĐVVC báo về)
+  // Nhân viên nhảy bước -> 409 kèm lý do
   @Test
   @WithMockUser
   void updateOrderStatus_rejectedTransition_shouldReturnConflict() throws Exception {
     Mockito.when(orderService.updateOrderStatus("o1", 2, null))
-        .thenThrow(
-            new IllegalStateException("Trạng thái \"Đang giao\" do đơn vị vận chuyển cập nhật"));
+        .thenThrow(new IllegalStateException("Phải làm lần lượt từng bước"));
 
     mockMvc
         .perform(put("/api/order/{id}", "o1").with(csrf()).param("status", "2"))
         .andExpect(status().isConflict())
-        .andExpect(
-            jsonPath("$.message").value("Trạng thái \"Đang giao\" do đơn vị vận chuyển cập nhật"));
+        .andExpect(jsonPath("$.message").value("Phải làm lần lượt từng bước"));
   }
 
   // Khách yêu cầu trả hàng

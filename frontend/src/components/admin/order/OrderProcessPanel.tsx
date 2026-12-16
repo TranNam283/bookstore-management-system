@@ -1,14 +1,15 @@
-import { Link } from "react-router-dom";
 import Badge from "../ui/Badge";
 import type { Order } from "../../../types/type";
-import { formatDateTime, formatMoney } from "../../../utils/format";
-import { ORDER_ACTOR, RETURN_STATUS, SHIPMENT_STATUS } from "../../../utils/labels";
+import { formatDateTime } from "../../../utils/format";
+import { ORDER_ACTOR, RETURN_STATUS } from "../../../utils/labels";
 
 interface Props {
   order: Order;
   busy: boolean;
   onConfirm: () => void;
-  onCreateShipment: () => void;
+  onShip: () => void;
+  onDelivered: () => void;
+  onDeliveryFailed: () => void;
   onCancel: () => void;
   onApproveReturn: () => void;
   onRejectReturn: () => void;
@@ -20,12 +21,20 @@ const outline = `${btn} border-gray-300 bg-white hover:bg-gray-100`;
 const danger = `${btn} border-red-300 bg-white text-red-700 hover:bg-red-50`;
 
 /**
- * Khối "Xử lý đơn" ở chi tiết hóa đơn: chỉ hiện các bước cửa hàng được làm ở trạng thái hiện tại.
- * Các bước của đơn vị vận chuyển (lấy hàng, giao hàng) chỉ hiển thị để theo dõi.
+ * Khối "Xử lý đơn" ở chi tiết hóa đơn: chỉ hiện nút của bước kế tiếp, nên nhân viên làm lần lượt
+ * Xác nhận -> Giao hàng -> Giao thành công (hoặc Giao thất bại), không nhảy bước.
  */
-function OrderProcessPanel({ order, busy, onConfirm, onCreateShipment, onCancel, onApproveReturn, onRejectReturn }: Props) {
-  const shipment = order.shipment;
-  const waitingPickup = shipment?.status === "READY_TO_PICK";
+function OrderProcessPanel({
+  order,
+  busy,
+  onConfirm,
+  onShip,
+  onDelivered,
+  onDeliveryFailed,
+  onCancel,
+  onApproveReturn,
+  onRejectReturn,
+}: Props) {
 
   const step = (() => {
     switch (order.status) {
@@ -51,19 +60,11 @@ function OrderProcessPanel({ order, busy, onConfirm, onCreateShipment, onCancel,
       case 1:
         return (
           <div className="space-y-1.5">
-            {waitingPickup ? (
-              <p className="text-gray-600">
-                Đã bàn giao cho đơn vị vận chuyển, đang chờ shipper đến lấy hàng. Khi lấy hàng, đơn tự sang “Đang giao”.
-              </p>
-            ) : (
-              <p className="text-gray-600">Đóng gói xong thì tạo vận đơn để bàn giao cho đơn vị vận chuyển.</p>
-            )}
+            <p className="text-gray-600">Đóng gói xong thì bấm “Giao hàng”: hệ thống tự lập phiếu xuất kho.</p>
             <div className="flex flex-wrap gap-1.5">
-              {!waitingPickup && (
-                <button type="button" disabled={busy} onClick={onCreateShipment} className={primary}>
-                  🚚 Tạo vận đơn (bàn giao ĐVVC)
-                </button>
-              )}
+              <button type="button" disabled={busy} onClick={onShip} className={primary}>
+                🚚 Giao hàng
+              </button>
               <button type="button" disabled={busy} onClick={onCancel} className={danger}>
                 Hủy đơn
               </button>
@@ -72,10 +73,17 @@ function OrderProcessPanel({ order, busy, onConfirm, onCreateShipment, onCancel,
         );
       case 2:
         return (
-          <p className="text-gray-600">
-            Đơn vị vận chuyển đang giao. “Giao thành công” / “Giao thất bại” do đơn vị vận chuyển báo về, cửa hàng không
-            chuyển thủ công.
-          </p>
+          <div className="space-y-1.5">
+            <p className="text-gray-600">Đơn đang được giao. Khách nhận hàng thì bấm “Giao thành công”.</p>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" disabled={busy} onClick={onDelivered} className={primary}>
+                ✓ Giao thành công
+              </button>
+              <button type="button" disabled={busy} onClick={onDeliveryFailed} className={danger}>
+                Giao thất bại
+              </button>
+            </div>
+          </div>
         );
       case 3:
         return order.returnStatus === "REQUESTED" ? (
@@ -128,40 +136,6 @@ function OrderProcessPanel({ order, busy, onConfirm, onCreateShipment, onCancel,
         )}
       </div>
 
-      {shipment && (
-        <div>
-          <div className="mb-1 flex items-center justify-between">
-            <span className="font-semibold text-gray-700">Vận đơn</span>
-            <Link to="/carrier" target="_blank" className="text-[12px] text-blue-700 hover:underline">
-              Trang đơn vị vận chuyển (giả lập) ↗
-            </Link>
-          </div>
-          <div className="grid grid-cols-[110px_1fr] gap-y-[3px]">
-            <span className="text-gray-500">Mã vận đơn</span>
-            <span className="font-semibold">{shipment.trackingCode}</span>
-            <span className="text-gray-500">Đơn vị</span>
-            <span>{shipment.carrier}</span>
-            <span className="text-gray-500">Trạng thái</span>
-            <span>
-              <Badge tone={SHIPMENT_STATUS[shipment.status]?.tone}>{shipment.statusLabel}</Badge>
-            </span>
-            <span className="text-gray-500">Thu hộ (COD)</span>
-            <span>{shipment.codAmount > 0 ? formatMoney(shipment.codAmount) : "Không (đã thanh toán online)"}</span>
-            <span className="text-gray-500">NV bàn giao</span>
-            <span>{shipment.createdByName ?? "-"}</span>
-          </div>
-          {shipment.events.length > 0 && (
-            <ol className="mt-1.5 space-y-1 border-l border-gray-300 pl-3 text-[12px]">
-              {shipment.events.map((e, i) => (
-                <li key={i}>
-                  <span className="text-gray-500">{formatDateTime(e.createdAt)}</span> – {e.description}
-                  {e.location ? <span className="text-gray-500"> ({e.location})</span> : ""}
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
     </div>
   );
 }

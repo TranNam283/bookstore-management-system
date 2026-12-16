@@ -15,6 +15,12 @@ const STAFF_CANCEL_REASONS = [
   "Thông tin giao hàng không hợp lệ",
 ];
 
+const DELIVERY_FAILED_REASONS = [
+  "Khách không nghe máy / không liên lạc được",
+  "Khách từ chối nhận hàng",
+  "Sai địa chỉ giao hàng",
+];
+
 const REJECT_RETURN_REASONS = [
   "Sách đã qua sử dụng / không còn nguyên vẹn",
   "Không đúng sách của đơn hàng",
@@ -34,8 +40,8 @@ const confirm = async (title: string, text: string, confirmText: string) =>
   ).isConfirmed;
 
 /**
- * Các bước cửa hàng tự làm trên hóa đơn: xác nhận, tạo vận đơn (bàn giao ĐVVC), hủy, duyệt / từ
- * chối trả hàng. "Đang giao" / "Giao thành công" do đơn vị vận chuyển báo về, không có nút ở đây.
+ * Các bước nhân viên xử lý hóa đơn: xác nhận -> giao hàng -> giao thành công / giao thất bại, hủy,
+ * duyệt / từ chối trả hàng. Server kiểm tra thứ tự các bước (không nhảy bước, không quay lui).
  */
 export default function useOrderActions(onDone: () => unknown) {
   const [isLoading, setIsLoading] = useState(false);
@@ -66,19 +72,31 @@ export default function useOrderActions(onDone: () => unknown) {
     );
   };
 
-  const createShipment = async (order: Order) => {
-    if (
-      !(await confirm(
-        `Bàn giao đơn #${order.orderCode} cho đơn vị vận chuyển?`,
-        "Hệ thống tạo vận đơn và nhận mã vận đơn. Khi shipper đến lấy hàng, đơn tự chuyển sang “Đang giao”.",
-        "Tạo vận đơn",
-      ))
-    )
+  const setStatus = (order: Order, status: number, reason?: string) =>
+    axios.put(`${API}/api/order/${order.id}`, null, { params: { status, reason }, headers: adminAuthHeader() });
+
+  const shipOrder = async (order: Order) => {
+    if (!(await confirm(`Giao đơn #${order.orderCode}?`, "Đơn chuyển sang “Đang giao”, hệ thống tự lập phiếu xuất kho.", "Giao hàng")))
       return null;
-    return run(
-      () => axios.post(`${API}/api/shipping/orders/${order.id}`, null, { headers: adminAuthHeader() }),
-      (o) => `Đã tạo vận đơn ${o.shipment?.trackingCode ?? ""}`,
-    );
+    return run(() => setStatus(order, 2), () => "Đơn đang được giao");
+  };
+
+  const markDelivered = async (order: Order) => {
+    if (!(await confirm(`Đơn #${order.orderCode} đã giao thành công?`, "Khách đã nhận hàng (đơn COD: đã thu tiền).", "Giao thành công")))
+      return null;
+    return run(() => setStatus(order, 3), () => "Đã giao thành công");
+  };
+
+  const markDeliveryFailed = async (order: Order) => {
+    const reason = await askReason({
+      title: `Giao thất bại đơn #${order.orderCode}?`,
+      text: "Hàng được nhập lại kho; đơn đã thanh toán MoMo sẽ được hoàn tiền tự động.",
+      reasons: DELIVERY_FAILED_REASONS,
+      confirmText: "Giao thất bại",
+      danger: true,
+    });
+    if (!reason) return null;
+    return run(() => setStatus(order, 6, reason), () => "Đã ghi nhận giao thất bại");
   };
 
   const cancelOrder = async (order: Order) => {
@@ -129,5 +147,5 @@ export default function useOrderActions(onDone: () => unknown) {
     );
   };
 
-  return { confirmOrder, createShipment, cancelOrder, approveReturn, rejectReturn, isLoading };
+  return { confirmOrder, shipOrder, markDelivered, markDeliveryFailed, cancelOrder, approveReturn, rejectReturn, isLoading };
 }

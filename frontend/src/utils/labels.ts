@@ -87,19 +87,8 @@ export const ORDER_STATUS_TONE: Record<number, Tone> = {
 export const ORDER_ACTOR: Record<string, { label: string; tone: Tone }> = {
   CUSTOMER: { label: "Khách hàng", tone: "teal" },
   STAFF: { label: "Nhân viên", tone: "blue" },
-  CARRIER: { label: "Đơn vị vận chuyển", tone: "indigo" },
   PAYMENT: { label: "Cổng thanh toán", tone: "green" },
   SYSTEM: { label: "Hệ thống", tone: "gray" },
-};
-
-// Trạng thái vận đơn do đơn vị vận chuyển báo về
-export const SHIPMENT_STATUS: Record<string, { label: string; tone: Tone }> = {
-  READY_TO_PICK: { label: "Chờ lấy hàng", tone: "amber" },
-  PICKED_UP: { label: "Đã lấy hàng", tone: "blue" },
-  DELIVERING: { label: "Đang giao", tone: "indigo" },
-  DELIVERED: { label: "Giao thành công", tone: "green" },
-  FAILED: { label: "Giao thất bại", tone: "red" },
-  CANCELLED: { label: "Đã hủy vận đơn", tone: "gray" },
 };
 
 // Yêu cầu trả hàng của khách

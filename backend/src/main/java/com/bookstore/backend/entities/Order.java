@@ -123,13 +123,9 @@ public class Order {
   @OrderBy("createdAt ASC")
   private List<OrderStatusHistory> history = new ArrayList<>();
 
-  // Phiếu xuất kho bán hàng (tạo khi đơn vị vận chuyển lấy hàng -> Đang giao)
+  // Phiếu xuất kho bán hàng (tạo khi nhân viên giao hàng -> Đang giao)
   @OneToOne(mappedBy = "order", fetch = FetchType.LAZY)
   private ExportReceipt exportReceipt;
-
-  // Vận đơn giao cho đơn vị vận chuyển (tạo khi nhân viên bàn giao đơn đã xác nhận)
-  @OneToOne(mappedBy = "order", fetch = FetchType.LAZY)
-  private Shipment shipment;
 
   // Hủy đơn: lý do và ai hủy (CUSTOMER / STAFF / PAYMENT / SYSTEM)
   @Column(length = 255)
