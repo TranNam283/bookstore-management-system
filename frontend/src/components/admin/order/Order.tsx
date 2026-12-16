@@ -411,7 +411,7 @@ function Order() {
                       {selected.exportReceiptCode}
                     </Link>
                   ) : (
-                    <span className="text-gray-400">Chưa xuất kho (tự lập khi ĐVVC lấy hàng)</span>
+                    <span className="text-gray-400">Chưa xuất kho (tự lập khi giao hàng)</span>
                   )}
                 </span>
               </div>
@@ -420,7 +420,9 @@ function Order() {
                 order={selected}
                 busy={actions.isLoading}
                 onConfirm={() => actions.confirmOrder(selected)}
-                onCreateShipment={() => actions.createShipment(selected)}
+                onShip={() => actions.shipOrder(selected)}
+                onDelivered={() => actions.markDelivered(selected)}
+                onDeliveryFailed={() => actions.markDeliveryFailed(selected)}
                 onCancel={() => actions.cancelOrder(selected)}
                 onApproveReturn={() => actions.approveReturn(selected)}
                 onRejectReturn={() => actions.rejectReturn(selected)}

@@ -19,7 +19,6 @@ import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
-import com.bookstore.backend.entities.Shipment;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
@@ -129,16 +128,16 @@ class OrderService_UpdateOrderStatusTest {
     assertEquals(10, book.getStock()); // xác nhận không đổi tồn kho
   }
 
-  // "Đang giao", "Giao thành công", "Giao thất bại" do ĐVVC báo về: nhân viên bấm thì bị từ chối
+  // Nhân viên không nhảy bước: chờ xác nhận -> giao thành công, đã xác nhận -> giao thành công
   @Test
-  void staff_cannotSetCarrierStatuses() {
-    for (int[] step : new int[][] {{1, 2}, {2, 3}, {2, 6}}) {
+  void staff_cannotSkipSteps() {
+    for (int[] step : new int[][] {{0, 2}, {0, 3}, {1, 3}, {1, 6}}) {
       order.setStatus(step[0]);
       IllegalStateException ex =
           assertThrows(
               IllegalStateException.class,
               () -> orderService.updateOrderStatus("o1", step[1], "s1"));
-      assertTrue(ex.getMessage().contains("đơn vị vận chuyển"), ex.getMessage());
+      assertTrue(ex.getMessage().contains("từng bước"), ex.getMessage());
       assertEquals(step[0], order.getStatus());
     }
     verify(exportReceiptService, never()).createForOrder(any(), any());
@@ -204,29 +203,15 @@ class OrderService_UpdateOrderStatusTest {
     assertThrows(IllegalStateException.class, () -> orderService.updateOrderStatus("o1", 4, "s1"));
   }
 
-  // Đơn đã giao cho ĐVVC thì không hủy được
+  // Đơn đang giao thì không hủy được (giao không được thì chọn "Giao thất bại")
   @Test
-  void staffCancel_afterHandOverToCarrier_shouldBeRejected() {
+  void staffCancel_whileShipping_shouldBeRejected() {
     order.setStatus(2);
 
     IllegalStateException ex =
         assertThrows(IllegalStateException.class, () -> orderService.updateOrderStatus("o1", 4));
     assertTrue(ex.getMessage().contains("không thể hủy"));
     assertEquals(10, book.getStock());
-  }
-
-  // Hủy đơn đã có vận đơn nhưng ĐVVC chưa lấy hàng -> hủy luôn vận đơn
-  @Test
-  void staffCancel_withShipmentNotPickedUp_shouldCancelShipment() {
-    order.setPaymethod("cod");
-    Shipment shipment =
-        Shipment.builder().order(order).trackingCode("VC1").status(Shipment.READY_TO_PICK).build();
-    order.setShipment(shipment);
-
-    orderService.updateOrderStatus("o1", 4, "s1", "Khách đổi địa chỉ");
-
-    assertEquals(Shipment.CANCELLED, shipment.getStatus());
-    assertEquals(Shipment.CANCELLED, shipment.getEvents().get(0).getStatus());
   }
 
   @Test

@@ -19,26 +19,24 @@ class OrderStatusTest {
   }
 
   @Test
-  void staff_confirmsAndCancels_butNeverShips() {
+  void staff_confirmsAndCancels() {
     assertTrue(OrderStatus.canChange(Actor.STAFF, 0, 1));
     assertTrue(OrderStatus.canChange(Actor.STAFF, 0, 4));
     assertTrue(OrderStatus.canChange(Actor.STAFF, 1, 4));
     assertTrue(OrderStatus.canChange(Actor.STAFF, 3, 5)); // duyệt trả hàng
-    assertFalse(OrderStatus.canChange(Actor.STAFF, 1, 2));
-    assertFalse(OrderStatus.canChange(Actor.STAFF, 2, 3));
-    assertFalse(OrderStatus.canChange(Actor.STAFF, 2, 6));
-    assertFalse(OrderStatus.canChange(Actor.STAFF, 2, 4));
     assertFalse(OrderStatus.canChange(Actor.STAFF, -1, 1)); // chưa thanh toán
   }
 
   @Test
-  void carrier_movesOnlyAlongDelivery() {
-    assertTrue(OrderStatus.canChange(Actor.CARRIER, 1, 2));
-    assertTrue(OrderStatus.canChange(Actor.CARRIER, 2, 3));
-    assertTrue(OrderStatus.canChange(Actor.CARRIER, 2, 6));
-    assertFalse(OrderStatus.canChange(Actor.CARRIER, 0, 2)); // chưa xác nhận
-    assertFalse(OrderStatus.canChange(Actor.CARRIER, 1, 3)); // chưa lấy hàng
-    assertFalse(OrderStatus.canChange(Actor.CARRIER, 4, 2)); // đơn đã hủy
+  void staff_movesOneStepAtATime() {
+    assertTrue(OrderStatus.canChange(Actor.STAFF, 0, 1));
+    assertTrue(OrderStatus.canChange(Actor.STAFF, 1, 2));
+    assertTrue(OrderStatus.canChange(Actor.STAFF, 2, 3));
+    assertTrue(OrderStatus.canChange(Actor.STAFF, 2, 6));
+    assertFalse(OrderStatus.canChange(Actor.STAFF, 0, 2)); // chưa xác nhận
+    assertFalse(OrderStatus.canChange(Actor.STAFF, 1, 3)); // chưa giao hàng
+    assertFalse(OrderStatus.canChange(Actor.STAFF, 4, 2)); // đơn đã hủy
+    assertFalse(OrderStatus.canChange(Actor.STAFF, 2, 4)); // đang giao thì không hủy
   }
 
   @Test
@@ -72,8 +70,8 @@ class OrderStatusTest {
 
   @Test
   void rejection_explainsWhoDoesTheStep() {
-    assertTrue(
-        OrderStatus.explainRejection(Actor.STAFF, 1, 2).contains("đơn vị vận chuyển cập nhật"));
+    assertTrue(OrderStatus.explainRejection(Actor.STAFF, 0, 3).contains("từng bước"));
+    assertTrue(OrderStatus.explainRejection(Actor.STAFF, 2, 4).contains("Giao thất bại"));
     assertTrue(OrderStatus.explainRejection(Actor.STAFF, -1, 1).contains("chưa thanh toán"));
     assertTrue(OrderStatus.explainRejection(Actor.CUSTOMER, 1, 4).contains("liên hệ cửa hàng"));
     assertTrue(OrderStatus.explainRejection(Actor.STAFF, 4, 1).contains("Đã hủy"));

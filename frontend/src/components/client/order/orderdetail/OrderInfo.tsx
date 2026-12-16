@@ -149,7 +149,7 @@ function OrderInfo({ order, isLoading, busy, onCancel, onPayAgain, onRequestRetu
               <LuTruck size={22} />,
               "Giao hàng không thành công",
               <>
-                Đơn vị vận chuyển không giao được và đã hoàn hàng về cửa hàng.
+                Cửa hàng không giao được hàng cho bạn, đơn hàng đã kết thúc.
                 {order.paymethod === "momo" ? " Số tiền đã thanh toán được hoàn về ví MoMo." : ""}
               </>,
             )
@@ -189,8 +189,8 @@ function OrderInfo({ order, isLoading, busy, onCancel, onPayAgain, onRequestRetu
               )}
               {order?.status === 1 && (
                 <div className="px-[20px] py-[14px] border-b border-gray-300 bg-gray-50 text-[0.92rem] text-gray-700">
-                  Cửa hàng đã xác nhận và đang chuẩn bị hàng để giao cho đơn vị vận chuyển. Nếu muốn hủy, vui lòng
-                  liên hệ cửa hàng.
+                  Cửa hàng đã xác nhận và đang chuẩn bị hàng để giao cho bạn. Nếu muốn hủy, vui lòng liên hệ cửa
+                  hàng.
                 </div>
               )}
               {order?.status === 3 && (
@@ -212,28 +212,6 @@ function OrderInfo({ order, isLoading, busy, onCancel, onPayAgain, onRequestRetu
                 </div>
               )}
             </>
-          )}
-
-          {order?.shipment && order.shipment.status !== "CANCELLED" && (
-            <div className="px-[20px] py-[16px] border-b border-gray-300 space-y-[8px]">
-              <h4 className="uppercase">Thông tin vận chuyển</h4>
-              <p className="font-medium">
-                {order.shipment.carrier} – Mã vận đơn: <span className="font-normal">{order.shipment.trackingCode}</span>
-              </p>
-              <ol className="space-y-[6px] border-l-2 border-gray-200 pl-[14px]">
-                {[...order.shipment.events].reverse().map((e, i) => (
-                  <li
-                    key={i}
-                    className={
-                      i > 0 ? "text-gray-600" : e.status === "FAILED" ? "text-red-600" : "text-green-600"
-                    }
-                  >
-                    <span className="text-[0.85rem]">{formatDateTime(e.createdAt)}</span> – {e.description}
-                    {e.location ? ` (${e.location})` : ""}
-                  </li>
-                ))}
-              </ol>
-            </div>
           )}
 
           <div className="px-[20px]   space-y-[8px] py-[20px]">

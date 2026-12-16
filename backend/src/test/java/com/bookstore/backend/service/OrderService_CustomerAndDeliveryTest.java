@@ -18,7 +18,6 @@ import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Payment;
-import com.bookstore.backend.entities.Shipment;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
@@ -44,7 +43,7 @@ import org.mockito.quality.Strictness;
 /** Khách tự hủy / yêu cầu trả hàng; đơn vị vận chuyển báo trạng thái; hệ thống hủy đơn quá hạn. */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-class OrderService_CustomerAndCarrierTest {
+class OrderService_CustomerAndDeliveryTest {
 
   @Mock private PromotionService promotionService;
   @Mock private VoucherService voucherService;
@@ -232,28 +231,14 @@ class OrderService_CustomerAndCarrierTest {
     assertThrows(IllegalStateException.class, () -> orderService.approveReturn("o1", "s1"));
   }
 
-  // ===================================================== đơn vị vận chuyển báo về
+  // ===================================================== nhân viên giao hàng
 
-  private Shipment shipment(String status) {
-    Shipment s =
-        Shipment.builder()
-            .order(order)
-            .trackingCode("VC1")
-            .status(status)
-            .codAmount(300.0)
-            .createdBy(staff)
-            .build();
-    order.setShipment(s);
-    return s;
-  }
-
-  // Giao thành công đơn COD: ghi nhận tiền ĐVVC đã thu hộ, lưu thời điểm giao
+  // Giao thành công đơn COD: ghi nhận tiền mặt đã thu, lưu thời điểm giao
   @Test
-  void carrierDelivered_codOrder_shouldRecordCollectedPayment() {
+  void staffDelivered_codOrder_shouldRecordCollectedPayment() {
     order.setStatus(2);
-    shipment(Shipment.DELIVERED);
 
-    orderService.applyCarrierStatus(order, OrderStatus.DELIVERED, "Giao hàng thành công");
+    orderService.updateOrderStatus("o1", OrderStatus.DELIVERED, "s1");
 
     assertEquals(3, order.getStatus());
     assertNotNull(order.getDeliveredAt());
@@ -261,16 +246,15 @@ class OrderService_CustomerAndCarrierTest {
     verify(paymentRepository).save(paid.capture());
     assertEquals(OrderService.PAYMENT_SUCCESS, paid.getValue().getStatus());
     assertEquals(300.0, paid.getValue().getAmount());
-    assertEquals("VC1", paid.getValue().getTransactionId());
-    assertEquals("CARRIER", order.getHistory().get(0).getActor());
+    assertEquals("ORD123", paid.getValue().getTransactionId());
+    assertEquals("STAFF", order.getHistory().get(0).getActor());
   }
 
-  // Giao thất bại đơn MoMo đã trả tiền: hàng hoàn về kho + hoàn tiền
+  // Giao thất bại đơn MoMo đã trả tiền: hàng hoàn về kho + hoàn tiền, ghi lý do
   @Test
-  void carrierFailed_paidOrder_shouldRestockAndRefund() {
+  void staffDeliveryFailed_paidOrder_shouldRestockAndRefund() {
     order.setStatus(2);
     order.setPaymethod("momo");
-    shipment(Shipment.FAILED);
     Payment momo =
         Payment.builder()
             .order(order)
@@ -283,25 +267,27 @@ class OrderService_CustomerAndCarrierTest {
             "o1", OrderService.PAYMENT_SUCCESS))
         .thenReturn(Optional.of(momo));
 
-    orderService.applyCarrierStatus(order, OrderStatus.DELIVERY_FAILED, "Giao hàng thất bại");
+    orderService.updateOrderStatus(
+        "o1", OrderStatus.DELIVERY_FAILED, "s1", "Khách không nghe máy 3 lần");
 
     assertEquals(6, order.getStatus());
     assertEquals(13, book.getStock());
     verify(momoService).refund(eq("ORD123"), eq("tx1"), eq(300.0), anyString());
     verify(voucherService, never()).release(anyString());
+    assertTrue(order.getHistory().get(0).getNote().contains("Khách không nghe máy 3 lần"));
   }
 
-  // ĐVVC không được nhảy cóc: chưa lấy hàng thì không báo giao thành công
+  // Nhân viên phải làm lần lượt: chưa giao hàng thì chưa báo giao thành công; đơn hủy thì thôi
   @Test
-  void carrier_cannotSkipSteps() {
+  void staff_cannotSkipDeliverySteps() {
     order.setStatus(1);
     assertThrows(
         IllegalStateException.class,
-        () -> orderService.applyCarrierStatus(order, OrderStatus.DELIVERED, "x"));
+        () -> orderService.updateOrderStatus("o1", OrderStatus.DELIVERED, "s1"));
     order.setStatus(4);
     assertThrows(
         IllegalStateException.class,
-        () -> orderService.applyCarrierStatus(order, OrderStatus.SHIPPING, "x"));
+        () -> orderService.updateOrderStatus("o1", OrderStatus.SHIPPING, "s1"));
   }
 
   // ===================================================== hệ thống hủy đơn quá hạn thanh toán

@@ -49,7 +49,6 @@ import DashboardPage from "./pages/admin/DashboardPage";
 import OrderResultPage from "./pages/client/OrderResultPage";
 import PaymentPage from "./pages/admin/PaymentPage";
 import MomoSimulatorPage from "./pages/simulator/MomoSimulatorPage";
-import CarrierSimulatorPage from "./pages/simulator/CarrierSimulatorPage";
 
 function LayoutRoute() {
   return (
@@ -127,9 +126,8 @@ function LayoutRoute() {
         }
       />
 
-      {/* Bên thứ 3 giả lập khi chạy local: cổng thanh toán MoMo và đơn vị vận chuyển */}
+      {/* Cổng thanh toán MoMo giả lập khi chạy local */}
       <Route path="/payment/momo-simulator" element={<MomoSimulatorPage />} />
-      <Route path="/carrier" element={<CarrierSimulatorPage />} />
 
       <Route
         path="/admin/login"

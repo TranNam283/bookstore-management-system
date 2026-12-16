@@ -19,7 +19,6 @@ import com.bookstore.backend.dto.search.SearchResponse;
 import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
-import com.bookstore.backend.entities.Shipment;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CartRepository;
@@ -243,47 +242,38 @@ class OrderService_AdminFeaturesTest {
     assertEquals(90_000d, detail.getLineTotal());
   }
 
-  // ĐVVC báo đã lấy hàng -> "Đang giao": lập phiếu xuất bán hàng (người lập = nhân viên tạo vận
-  // đơn)
+  // Nhân viên giao hàng -> "Đang giao": lập phiếu xuất bán hàng, ghi lịch sử
   @Test
-  void carrierPickup_shouldCreateExportReceiptAndHistory() {
+  void staffShipping_shouldCreateExportReceiptAndHistory() {
     Order order = order("A4", "Hà Nội", 100_000, 1);
     User staff = User.builder().id("s1").fullname("Nhân viên A").role(1).build();
-    order.setShipment(
-        Shipment.builder()
-            .order(order)
-            .trackingCode("VC1")
-            .status(Shipment.PICKED_UP)
-            .createdBy(staff)
-            .build());
+    when(orderRepository.findById("id-A4")).thenReturn(Optional.of(order));
+    when(userRepository.findById("s1")).thenReturn(Optional.of(staff));
     when(orderRepository.save(any(Order.class))).thenAnswer(inv -> inv.getArgument(0));
 
-    OrderDTO result =
-        orderService.toDTO(
-            orderService.applyCarrierStatus(order, 2, "Đơn vị vận chuyển đã lấy hàng"));
+    OrderDTO result = orderService.updateOrderStatus("id-A4", 2, "s1");
 
     verify(exportReceiptService).createForOrder(order, staff);
     assertEquals(2, result.getStatus());
     assertEquals(1, result.getHistory().size());
     assertEquals(1, result.getHistory().get(0).getFromStatus());
     assertEquals(2, result.getHistory().get(0).getToStatus());
-    assertEquals("CARRIER", result.getHistory().get(0).getActor());
-    assertNull(result.getHistory().get(0).getStaffName());
-    assertEquals("VC1", result.getShipment().getTrackingCode());
+    assertEquals("STAFF", result.getHistory().get(0).getActor());
+    assertEquals("Nhân viên A", result.getHistory().get(0).getStaffName());
   }
 
-  // Nhân viên không tự chuyển "Đang giao" được: trạng thái này do ĐVVC báo về
+  // Không nhảy bước: đơn chờ xác nhận không chuyển thẳng sang "Đang giao"
   @Test
-  void staff_cannotMarkShipping() {
-    Order order = order("A6", "Hà Nội", 100_000, 1);
+  void staff_cannotSkipConfirm() {
+    Order order = order("A6", "Hà Nội", 100_000, 0);
     when(orderRepository.findById("id-A6")).thenReturn(Optional.of(order));
 
     IllegalStateException ex =
         org.junit.jupiter.api.Assertions.assertThrows(
             IllegalStateException.class, () -> orderService.updateOrderStatus("id-A6", 2, "s1"));
 
-    org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("vận chuyển"));
-    assertEquals(1, order.getStatus());
+    org.junit.jupiter.api.Assertions.assertTrue(ex.getMessage().contains("từng bước"));
+    assertEquals(0, order.getStatus());
     verify(exportReceiptService, times(0)).createForOrder(any(), any());
   }
 
