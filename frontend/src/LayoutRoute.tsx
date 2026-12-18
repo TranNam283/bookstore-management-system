@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import LoginPage from "./pages/client/LoginPage";
 import RegisterPage from "./pages/client/RegisterPage";
 import HomePage from "./pages/client/HomePage";
@@ -31,8 +31,6 @@ import AddImportReceiptPage from "./pages/admin/AddImportReceiptPage";
 import StatisticsPage from "./pages/admin/StatisticsPage";
 import SupplierPage from "./pages/admin/SupplierPage";
 import PromotionPage from "./pages/admin/PromotionPage";
-import OrderPromotionPage from "./pages/admin/OrderPromotionPage";
-import VoucherPage from "./pages/admin/VoucherPage";
 import ExportReceiptPage from "./pages/admin/ExportReceiptPage";
 import AddExportReceiptPage from "./pages/admin/AddExportReceiptPage";
 import InventoryPage from "./pages/admin/InventoryPage";
@@ -459,30 +457,10 @@ function LayoutRoute() {
           </PrivateRoute>
         }
       />
-      <Route
-        path="/admin/order-promotions"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <OrderPromotionPage />
-          </PrivateRoute>
-        }
-      />
-      <Route
-        path="/admin/vouchers"
-        element={
-          <PrivateRoute
-            type="admin"
-            allowedRoles={[0, 1, 2]}
-            redirectPath="/admin/login"
-          >
-            <VoucherPage />
-          </PrivateRoute>
-        }
-      />
+      {/* trang cũ đã gộp vào chương trình khuyến mãi */}
+      <Route path="/admin/order-promotions" element={<Navigate to="/admin/promotions" replace />} />
+      {/* trang cũ đã gộp vào chương trình khuyến mãi */}
+      <Route path="/admin/vouchers" element={<Navigate to="/admin/promotions" replace />} />
       <Route
         path="/admin/suppliers"
         element={

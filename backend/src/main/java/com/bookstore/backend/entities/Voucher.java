@@ -18,7 +18,8 @@ import lombok.Setter;
 
 /**
  * Voucher - mã giảm giá khách nhập khi thanh toán, giảm trên cả hóa đơn. Có giá trị đơn tối thiểu,
- * giới hạn tổng lượt dùng, số lần mỗi khách được dùng và thời hạn.
+ * giới hạn tổng lượt dùng và số lần mỗi khách được dùng. Thuộc một {@link PromotionProgram chương
+ * trình khuyến mãi}: dùng được khi chương trình đang chạy.
  */
 @Entity
 @Table(name = "voucher")
@@ -65,15 +66,10 @@ public class Voucher {
   @Column(nullable = false)
   private Integer perUserLimit = 1; // số lần mỗi khách được dùng
 
-  @Column(nullable = false)
-  private LocalDateTime startAt;
-
-  @Column(nullable = false)
-  private LocalDateTime endAt;
-
-  @Builder.Default
-  @Column(nullable = false)
-  private Integer status = 1; // 1 bật, 0 tạm dừng
+  // chương trình chứa voucher (thời gian, trạng thái lấy theo chương trình)
+  @ManyToOne(optional = false)
+  @JoinColumn(name = "program_id", nullable = false)
+  private PromotionProgram program;
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "created_by")

@@ -16,6 +16,7 @@ import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Order;
 import com.bookstore.backend.entities.OrderDetail;
 import com.bookstore.backend.entities.Promotion;
+import com.bookstore.backend.entities.PromotionProgram;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.entities.Voucher;
 import com.bookstore.backend.repository.BookRepository;
@@ -67,6 +68,10 @@ class OrderService_PromotionVoucherTest {
   private Voucher voucher;
   private OrderDTO request;
 
+  private static PromotionProgram christmas() {
+    return PromotionProgram.builder().id("g1").code("KM-GS").name("KM Giáng sinh").build();
+  }
+
   @BeforeEach
   void setup() {
     user = User.builder().id("u1").email("khach@gmail.com").build();
@@ -102,7 +107,7 @@ class OrderService_PromotionVoucherTest {
     when(promotionService.discountFor(any(Book.class)))
         .thenReturn(new AppliedDiscount(30, "p1", "KM Giáng sinh"));
     when(promotionService.getReference("p1"))
-        .thenReturn(Promotion.builder().id("p1").name("KM Giáng sinh").build());
+        .thenReturn(Promotion.builder().id("p1").scope("CATEGORY").program(christmas()).build());
   }
 
   // 2 cuốn x 200 = 400; giảm KM 2 x 30 = 60; voucher giảm 50 trên 340 -> tổng 290
@@ -131,7 +136,15 @@ class OrderService_PromotionVoucherTest {
     when(promotionService.orderDiscountFor(340.0))
         .thenReturn(new AppliedDiscount(20, "p-hd", "Đơn từ 300 giảm 20"));
     when(promotionService.getReference("p-hd"))
-        .thenReturn(Promotion.builder().id("p-hd").name("Đơn từ 300 giảm 20").build());
+        .thenReturn(
+            Promotion.builder()
+                .id("p-hd")
+                .scope("ORDER")
+                .discountType("FIXED")
+                .discountValue(20.0)
+                .minOrderValue(300.0)
+                .program(christmas())
+                .build());
     when(voucherService.validate("sale50", "u1", 320.0)).thenReturn(new VoucherQuote(voucher, 50));
 
     try (MockedStatic<ValidationUtils> mocked = Mockito.mockStatic(ValidationUtils.class)) {
@@ -140,7 +153,8 @@ class OrderService_PromotionVoucherTest {
 
       assertEquals(60.0, result.getDiscountTotal());
       assertEquals(20.0, result.getOrderDiscount());
-      assertEquals("Đơn từ 300 giảm 20", result.getOrderPromotionName());
+      // tên trên hóa đơn: chương trình + mức giảm theo hóa đơn
+      assertEquals("KM Giáng sinh - Đơn từ 300đ giảm 20đ", result.getOrderPromotionName());
       assertEquals(50.0, result.getVoucherDiscount());
       assertEquals(270.0, result.getTotal());
     }

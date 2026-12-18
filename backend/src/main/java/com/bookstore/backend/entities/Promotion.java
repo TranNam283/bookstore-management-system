@@ -21,13 +21,16 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 /**
- * Chương trình khuyến mãi trong một khoảng thời gian, giảm theo % (có mức trần) hoặc số tiền:
+ * Quy tắc giảm giá thuộc một {@link PromotionProgram chương trình khuyến mãi}, giảm theo % (có mức
+ * trần) hoặc số tiền:
  *
  * <ul>
  *   <li>theo sản phẩm: giảm / cuốn cho mọi sách (ALL), theo thể loại (CATEGORY) hoặc sách chỉ định
  *       (BOOK);
  *   <li>theo hóa đơn (ORDER): giảm trên cả hóa đơn khi giá trị đơn đạt {@code minOrderValue}.
  * </ul>
+ *
+ * <p>Thời gian và trạng thái lấy theo chương trình chứa quy tắc.
  */
 @Entity
 @Table(name = "promotion")
@@ -49,14 +52,10 @@ public class Promotion {
   @GeneratedValue(strategy = GenerationType.UUID)
   private String id;
 
-  @Column(nullable = false, unique = true, length = 30)
-  private String code;
-
-  @Column(nullable = false, length = 150)
-  private String name;
-
-  @Column(length = 500)
-  private String description;
+  // chương trình chứa quy tắc này
+  @ManyToOne(optional = false)
+  @JoinColumn(name = "program_id", nullable = false)
+  private PromotionProgram program;
 
   @Column(nullable = false, length = 10)
   private String discountType; // PERCENT | FIXED
@@ -74,16 +73,6 @@ public class Promotion {
   @Builder.Default
   @Column(nullable = false, length = 10)
   private String scope = SCOPE_ALL;
-
-  @Column(nullable = false)
-  private LocalDateTime startAt;
-
-  @Column(nullable = false)
-  private LocalDateTime endAt;
-
-  @Builder.Default
-  @Column(nullable = false)
-  private Integer status = 1; // 1 bật, 0 tạm dừng
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "created_by")

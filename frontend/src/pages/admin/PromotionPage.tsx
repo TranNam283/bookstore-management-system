@@ -1,10 +1,10 @@
 import LayoutPage from "../../components/admin/layout/LayoutPage";
-import Promotion from "../../components/admin/promotion/Promotion";
+import PromotionProgram from "../../components/admin/promotion/PromotionProgram";
 
 function PromotionPage() {
   return (
     <LayoutPage>
-      <Promotion kind="product" />
+      <PromotionProgram />
     </LayoutPage>
   );
 }

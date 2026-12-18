@@ -13,6 +13,9 @@ import lombok.NoArgsConstructor;
 @Builder(toBuilder = true)
 public class VoucherDTO {
   private String id;
+  private String programId; // chương trình chứa voucher
+  private String programCode;
+  private String programName;
   private String code;
   private String name;
   private String description;
@@ -23,6 +26,7 @@ public class VoucherDTO {
   private Integer usageLimit;
   private Integer usedCount;
   private Integer perUserLimit;
+  // thời gian, trạng thái của chương trình (chỉ đọc)
   private LocalDateTime startAt;
   private LocalDateTime endAt;
   private Integer status; // 1 bật, 0 tạm dừng

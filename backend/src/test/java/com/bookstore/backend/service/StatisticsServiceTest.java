@@ -9,6 +9,7 @@ import com.bookstore.backend.dto.CategoryDTO;
 import com.bookstore.backend.dto.ImportReceiptDTO;
 import com.bookstore.backend.dto.OrderDTO;
 import com.bookstore.backend.dto.OrderDetailDTO;
+import com.bookstore.backend.dto.PromotionProgramDTO;
 import com.bookstore.backend.service.StatisticsService.GroupBy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -439,5 +440,53 @@ class StatisticsServiceTest {
                 LocalDate.of(2025, 1, 1),
                 10,
                 false));
+  }
+
+  // Hiệu quả chương trình khuyến mãi: gộp 3 phần, mỗi hóa đơn chỉ đếm 1 lần
+  @Test
+  void programEffects_shouldSumThreePartsAndCountOrderOnce() {
+    OrderDetailDTO line = new OrderDetailDTO();
+    line.setPromotionId("r-sp");
+    line.setQuantity(2);
+    line.setDiscountAmount(60.0);
+    OrderDTO all3 =
+        OrderDTO.builder()
+            .id("o1")
+            .orderCode("O1")
+            .status(3)
+            .total(270.0)
+            .items(List.of(line))
+            .orderPromotionId("r-hd")
+            .orderDiscount(20.0)
+            .voucherCode("XMAS")
+            .voucherDiscount(50.0)
+            .createdAt(LocalDateTime.of(2026, 12, 20, 9, 0))
+            .build();
+    OrderDTO cancelled =
+        OrderDTO.builder()
+            .id("o2")
+            .orderCode("O2")
+            .status(4)
+            .total(100.0)
+            .items(List.of())
+            .voucherCode("XMAS")
+            .voucherDiscount(10.0)
+            .createdAt(LocalDateTime.of(2026, 12, 10, 9, 0))
+            .build();
+    when(orderService.getCachedOrders()).thenReturn(List.of(all3, cancelled));
+    Map<String, String> rules = Map.of("r-sp", "g1", "r-hd", "g1");
+    Map<String, String> vouchers = Map.of("XMAS", "g1");
+
+    PromotionProgramDTO effect = statisticsService.getProgramEffects(rules, vouchers).get("g1");
+    assertEquals(1, effect.getOrderCount()); // đơn đã hủy không tính
+    assertEquals(130.0, effect.getDiscountTotal()); // 60 + 20 + 50
+    assertEquals(270.0, effect.getRevenue());
+
+    // danh sách hóa đơn đã áp dụng: có cả đơn đã hủy, kèm phần đã dùng
+    List<Map<String, Object>> orders = statisticsService.getProgramOrders("g1", rules, vouchers);
+    assertEquals(2, orders.size());
+    assertEquals(
+        List.of("Giảm sản phẩm", "Giảm hóa đơn", "Voucher XMAS"), orders.get(0).get("parts"));
+    assertEquals(130.0, orders.get(0).get("discountAmount"));
   }
 }

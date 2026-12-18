@@ -347,49 +347,81 @@ WHERE o.user_id = (SELECT u.id FROM user u WHERE u.role = 3 AND EXISTS (SELECT 1
 ORDER BY o.created_at DESC, b.title;
 
 -- =====================================================================
--- 12. KHUYẾN MÃI & VOUCHER (V6)
+-- 12. CHƯƠNG TRÌNH KHUYẾN MÃI (V6, V7, V10)
+--     1 chương trình gồm 3 phần: giảm theo sản phẩm, giảm theo hóa đơn, voucher
 -- =====================================================================
 
--- 12a. Chương trình khuyến mãi + trạng thái tại thời điểm hiện tại
-SELECT p.code, p.name, p.discount_type, p.discount_value, p.max_discount, p.scope,
-       p.start_at, p.end_at,
-       CASE WHEN NOW() > p.end_at THEN 'Đã kết thúc'
-            WHEN p.status <> 1 THEN 'Tạm dừng'
-            WHEN NOW() < p.start_at THEN 'Sắp diễn ra'
-            ELSE 'Đang chạy' END AS trang_thai
-FROM promotion p
-ORDER BY p.start_at DESC;
+-- 12a. Chương trình + trạng thái tại thời điểm hiện tại + số phần của từng chương trình
+SELECT g.code, g.name, g.start_at, g.end_at,
+       CASE WHEN NOW() > g.end_at THEN 'Đã kết thúc'
+            WHEN g.status <> 1 THEN 'Tạm dừng'
+            WHEN NOW() < g.start_at THEN 'Sắp diễn ra'
+            ELSE 'Đang chạy' END AS trang_thai,
+       (SELECT COUNT(*) FROM promotion p WHERE p.program_id = g.id AND p.scope <> 'ORDER') AS giam_san_pham,
+       (SELECT COUNT(*) FROM promotion p WHERE p.program_id = g.id AND p.scope = 'ORDER') AS giam_hoa_don,
+       (SELECT COUNT(*) FROM voucher v WHERE v.program_id = g.id) AS voucher
+FROM promotion_program g
+ORDER BY g.start_at DESC;
 
--- 12b. Sách được áp dụng của chương trình theo thể loại (quan hệ n - n qua promotion_category)
-SELECT p.code, TRIM(c.name) AS the_loai, b.title, b.price,
+-- 12b. 3 phần của chương trình Giáng sinh an lành
+SELECT 'Giảm theo sản phẩm' AS phan, p.scope AS chi_tiet, p.discount_type, p.discount_value,
+       p.max_discount, NULL AS don_toi_thieu
+FROM promotion p JOIN promotion_program g ON g.id = p.program_id
+WHERE g.code = 'KM-GS2026' AND p.scope <> 'ORDER'
+UNION ALL
+SELECT 'Giảm theo hóa đơn', p.scope, p.discount_type, p.discount_value, p.max_discount, p.min_order_value
+FROM promotion p JOIN promotion_program g ON g.id = p.program_id
+WHERE g.code = 'KM-GS2026' AND p.scope = 'ORDER'
+UNION ALL
+SELECT 'Voucher', v.code, v.discount_type, v.discount_value, v.max_discount, v.min_order_value
+FROM voucher v JOIN promotion_program g ON g.id = v.program_id
+WHERE g.code = 'KM-GS2026';
+
+-- 12c. Sách được giảm theo thể loại của chương trình (quan hệ n - n qua promotion_category)
+SELECT g.code, TRIM(c.name) AS the_loai, b.title, b.price,
        LEAST(ROUND(b.price * p.discount_value / 100), COALESCE(p.max_discount, b.price)) AS giam_km,
        b.price - LEAST(ROUND(b.price * p.discount_value / 100), COALESCE(p.max_discount, b.price)) AS gia_sau_km
-FROM promotion p
+FROM promotion_program g
+JOIN promotion p ON p.program_id = g.id AND p.scope = 'CATEGORY' AND p.discount_type = 'PERCENT'
 JOIN promotion_category pc ON pc.promotion_id = p.id
 JOIN category c ON c.id = pc.category_id
 JOIN book b ON b.category_id = c.id
-WHERE p.code = 'KM-GS2026';
+WHERE g.code = 'KM-GS2026';
 
--- 12c. Hiệu quả từng chương trình: số đơn, số cuốn, tiền đã giảm, doanh thu dòng hàng
-SELECT p.code, p.name,
-       COUNT(DISTINCT d.order_id) AS so_don,
-       COALESCE(SUM(d.quantity), 0) AS so_cuon,
-       COALESCE(SUM(d.discount_amount), 0) AS tien_da_giam,
-       COALESCE(SUM(d.line_total), 0) AS doanh_thu
-FROM promotion p
-LEFT JOIN orderdetail d ON d.promotion_id = p.id
-LEFT JOIN orders o ON o.id = d.order_id AND o.status IN (1, 2, 3)
-GROUP BY p.id, p.code, p.name
+-- 12d. Hiệu quả từng chương trình (đơn đã bán): tiền giảm = giảm sản phẩm + giảm hóa đơn + voucher
+SELECT g.code, g.name,
+       COUNT(DISTINCT x.order_id) AS so_don,
+       COALESCE(SUM(x.tien_giam), 0) AS tien_da_giam
+FROM promotion_program g
+LEFT JOIN (
+  SELECT p.program_id, o.id AS order_id, d.discount_amount AS tien_giam
+  FROM orderdetail d
+  JOIN orders o ON o.id = d.order_id
+  JOIN promotion p ON p.id = d.promotion_id
+  WHERE o.status IN (1, 2, 3)
+  UNION ALL
+  SELECT p.program_id, o.id, o.order_discount
+  FROM orders o JOIN promotion p ON p.id = o.order_promotion_id
+  WHERE o.status IN (1, 2, 3)
+  UNION ALL
+  SELECT v.program_id, o.id, o.voucher_discount
+  FROM orders o JOIN voucher v ON v.id = o.voucher_id
+  WHERE o.status IN (1, 2, 3)
+) x ON x.program_id = g.id
+GROUP BY g.id, g.code, g.name
 ORDER BY tien_da_giam DESC;
 
--- 12d. Voucher: đã dùng / tổng lượt, còn lại, tổng tiền đã giảm
-SELECT v.code, v.name, v.used_count, v.usage_limit, v.usage_limit - v.used_count AS con_lai,
+-- 12e. Voucher: thuộc chương trình nào, đã dùng / tổng lượt, còn lại, tổng tiền đã giảm
+SELECT g.name AS chuong_trinh, v.code, v.name, v.used_count, v.usage_limit,
+       v.usage_limit - v.used_count AS con_lai,
        COALESCE(SUM(u.discount_amount), 0) AS tong_giam
-FROM voucher v LEFT JOIN voucher_usage u ON u.voucher_id = v.id
-GROUP BY v.id, v.code, v.name, v.used_count, v.usage_limit
+FROM voucher v
+JOIN promotion_program g ON g.id = v.program_id
+LEFT JOIN voucher_usage u ON u.voucher_id = v.id
+GROUP BY v.id, g.name, v.code, v.name, v.used_count, v.usage_limit
 ORDER BY tong_giam DESC;
 
--- 12e. Lịch sử dùng mã SALE50K: hóa đơn nào, khách nào, giảm bao nhiêu
+-- 12f. Lịch sử dùng mã SALE50K: hóa đơn nào, khách nào, giảm bao nhiêu
 SELECT o.order_code, u.fullname AS khach_hang, vu.used_at, vu.discount_amount, o.total
 FROM voucher_usage vu
 JOIN voucher v ON v.id = vu.voucher_id
@@ -398,11 +430,12 @@ JOIN user u ON u.id = vu.user_id
 WHERE v.code = 'SALE50K'
 ORDER BY vu.used_at DESC;
 
--- 12f. Kiểm tra: tổng thanh toán = SUM(thành tiền từng dòng) - giảm voucher (rỗng là đúng)
-SELECT o.order_code, o.total, SUM(d.line_total) - o.voucher_discount AS tinh_lai
+-- 12g. Kiểm tra: tổng thanh toán = SUM(thành tiền từng dòng) - giảm theo hóa đơn - giảm voucher
+--      (rỗng là đúng)
+SELECT o.order_code, o.total, SUM(d.line_total) - o.order_discount - o.voucher_discount AS tinh_lai
 FROM orders o JOIN orderdetail d ON d.order_id = o.id
-GROUP BY o.id, o.order_code, o.total, o.voucher_discount
-HAVING ABS(o.total - (SUM(d.line_total) - o.voucher_discount)) > 0.01;
+GROUP BY o.id, o.order_code, o.total, o.order_discount, o.voucher_discount
+HAVING ABS(o.total - (SUM(d.line_total) - o.order_discount - o.voucher_discount)) > 0.01;
 
 -- =====================================================================
 -- 13. BẢNG THỐNG KÊ ĐÚNG MẪU TRÊN BẢNG (SUM + CASE WHEN = "xoay" hàng thành cột)

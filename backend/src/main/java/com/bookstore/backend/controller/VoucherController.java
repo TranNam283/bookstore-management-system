@@ -2,8 +2,6 @@ package com.bookstore.backend.controller;
 
 import com.bookstore.backend.dto.OrderDetailDTO;
 import com.bookstore.backend.dto.VoucherDTO;
-import com.bookstore.backend.dto.search.AdvancedSearchRequest;
-import com.bookstore.backend.dto.search.SearchResponse;
 import com.bookstore.backend.service.OrderService;
 import com.bookstore.backend.service.VoucherService;
 import com.bookstore.backend.utils.CurrentUserResolver;
@@ -15,7 +13,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -25,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Voucher: quản trị mã giảm giá + khách áp mã ở trang thanh toán. */
+/** Voucher của chương trình khuyến mãi: quản trị mã giảm giá + khách áp mã ở trang thanh toán. */
 @RestController
 @RequestMapping("/api/voucher")
 @CrossOrigin(origins = "*")
@@ -50,12 +47,6 @@ public class VoucherController {
     this.voucherService = voucherService;
     this.orderService = orderService;
     this.currentUserResolver = currentUserResolver;
-  }
-
-  @PostMapping("/search")
-  public ResponseEntity<SearchResponse<VoucherDTO>> search(
-      @RequestBody(required = false) AdvancedSearchRequest request) {
-    return ResponseEntity.ok(voucherService.search(request));
   }
 
   // mã khách đang dùng được (trang thanh toán)
@@ -88,6 +79,7 @@ public class VoucherController {
     return ResponseEntity.ok(result);
   }
 
+  // thêm voucher vào chương trình khuyến mãi (dto.programId)
   @PostMapping
   public ResponseEntity<VoucherDTO> create(
       @RequestBody VoucherDTO dto,
@@ -99,12 +91,6 @@ public class VoucherController {
   @PutMapping("/{id}")
   public ResponseEntity<VoucherDTO> update(@PathVariable String id, @RequestBody VoucherDTO dto) {
     return ResponseEntity.ok(voucherService.update(id, dto));
-  }
-
-  @PatchMapping("/{id}/status")
-  public ResponseEntity<VoucherDTO> updateStatus(
-      @PathVariable String id, @RequestBody Map<String, Integer> body) {
-    return ResponseEntity.ok(voucherService.updateStatus(id, body.get("status")));
   }
 
   @DeleteMapping("/{id}")

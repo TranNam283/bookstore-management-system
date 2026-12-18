@@ -1,8 +1,7 @@
 import Image from "../../Image";
 import OrderPromotionHint from "./OrderPromotionHint";
 import { useMemo } from "react";
-import { HiOutlineMinusSmall } from "react-icons/hi2";
-import { HiOutlinePlusSmall } from "react-icons/hi2";
+import QuantityInput from "../QuantityInput";
 import toast from "react-hot-toast";
 import type { Cart } from "../../../types/type";
 import { Link, useNavigate } from "react-router-dom";
@@ -48,27 +47,6 @@ function CartItem({ cart, mutate }: Props) {
   const handleChangeQuantity = async (id: string, quantity: number) => {
     await changeQuantity(id, quantity);
     mutate();
-  };
-
-  const handleIncrement = (
-    id: string,
-    currentQuantity: number,
-    stock: number
-  ) => {
-    const limit = stock > max ? max : stock; // số lượng tối đa có thể mua
-
-    if (currentQuantity >= limit) {
-      toast.error("Số lượng tối đa hiện có cho cuốn sách này là " + limit);
-      return;
-    }
-
-    // id ở đây là id bảng cartitem
-    handleChangeQuantity(id, currentQuantity + 1);
-  };
-
-  const handleDecrement = (id: string, currentQuantity: number) => {
-    if (currentQuantity <= 1) return;
-    handleChangeQuantity(id, currentQuantity - 1);
   };
 
   const handleRemoveItem = async (id: string) => {
@@ -174,41 +152,15 @@ function CartItem({ cart, mutate }: Props) {
                           </div>
 
                           <div className="flex-wrap justify-between flex gap-4 mt-auto">
-                            <div className="flex items-center gap-1">
-                              <button
-                                data-testid="btn-decrement"
-                                type="button"
-                                onClick={() =>
-                                  handleDecrement(item.id, item.quantity)
-                                }
-                                disabled={
-                                  item.quantity <= 1 || isLoadingChangeQuantity
-                                }
-                                name="button-1"
-                                className="flex items-center justify-center w-7 h-7 outline-none bg-[#F7F7F7] border-gray-300 border"
-                              >
-                                <HiOutlineMinusSmall size={20} />
-                              </button>
-                              <h5 className="flex items-center justify-center w-7 h-7">
-                                {item.quantity}
-                              </h5>
-                              <button
-                                data-testid="btn-increment"
-                                type="button"
-                                name="button-1"
-                                onClick={() =>
-                                  handleIncrement(
-                                    item.id,
-                                    item.quantity,
-                                    item.stock
-                                  )
-                                }
-                                disabled={isLoadingChangeQuantity}
-                                className="flex items-center justify-center w-7 h-7 outline-none bg-[#F7F7F7] border-gray-300 border"
-                              >
-                                <HiOutlinePlusSmall size={20} />
-                              </button>
-                            </div>
+                            <QuantityInput
+                              size="sm"
+                              value={item.quantity}
+                              max={Math.min(item.stock, max)}
+                              disabled={isLoadingChangeQuantity}
+                              onChange={(quantity) =>
+                                handleChangeQuantity(item.id, quantity)
+                              }
+                            />
 
                             <h5 className="font-medium text-[#C62028]">
                               {item.discount > 0

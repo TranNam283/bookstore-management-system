@@ -561,27 +561,21 @@ DROP TABLE IF EXISTS `promotion`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `promotion` (
   `id` varchar(255) NOT NULL,
-  `code` varchar(30) NOT NULL,
-  `name` varchar(150) NOT NULL,
-  `description` varchar(500) DEFAULT NULL,
+  `program_id` varchar(255) NOT NULL COMMENT 'Chương trình chứa quy tắc này',
   `discount_type` varchar(10) NOT NULL COMMENT 'PERCENT: giảm % giá bán; FIXED: giảm số tiền / cuốn',
   `discount_value` double NOT NULL,
   `max_discount` double DEFAULT NULL COMMENT 'Mức giảm tối đa / cuốn khi giảm theo %',
   `min_order_value` double NOT NULL DEFAULT '0' COMMENT 'Giá trị đơn tối thiểu (chỉ dùng cho scope = ORDER)',
   `scope` varchar(10) NOT NULL DEFAULT 'ALL' COMMENT 'ALL: mọi sách; CATEGORY: theo thể loại; BOOK: sách chỉ định; ORDER: theo hóa đơn',
-  `start_at` datetime(6) NOT NULL,
-  `end_at` datetime(6) NOT NULL,
-  `status` int NOT NULL DEFAULT '1' COMMENT '1 đang bật, 0 tạm dừng',
-  `created_by` varchar(255) DEFAULT NULL COMMENT 'Nhân viên tạo chương trình',
+  `created_by` varchar(255) DEFAULT NULL COMMENT 'Nhân viên thêm quy tắc',
   `created_at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_promotion_code` (`code`),
-  KEY `idx_promotion_time` (`start_at`,`end_at`),
   KEY `fk_promotion_created_by` (`created_by`),
+  KEY `fk_promotion_program` (`program_id`),
   CONSTRAINT `fk_promotion_created_by` FOREIGN KEY (`created_by`) REFERENCES `user` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `chk_promotion_time` CHECK ((`end_at` > `start_at`)),
+  CONSTRAINT `fk_promotion_program` FOREIGN KEY (`program_id`) REFERENCES `promotion_program` (`id`),
   CONSTRAINT `chk_promotion_value` CHECK ((`discount_value` > 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Chương trình khuyến mãi';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Quy tắc giảm của chương trình: theo sản phẩm (ALL / CATEGORY / BOOK) hoặc theo hóa đơn (ORDER)';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -590,7 +584,7 @@ CREATE TABLE `promotion` (
 
 LOCK TABLES `promotion` WRITE;
 /*!40000 ALTER TABLE `promotion` DISABLE KEYS */;
-INSERT INTO `promotion` VALUES ('5eed00a1-0000-4000-9000-000000000001','KM-QK2026','Mừng Quốc khánh 2/9','Giảm 10% mọi đầu sách, tối đa 30.000đ / cuốn','PERCENT',10,30000,0,'ALL','2026-08-25 00:00:00.000000','2026-09-10 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-08-20 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000002','KM-GS2026','Giáng sinh an lành','Giảm 20% sách Tiểu thuyết và Ngôn tình, tối đa 50.000đ / cuốn','PERCENT',20,50000,0,'CATEGORY','2026-12-01 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-11-25 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000003','KM-TET2027','Đón Tết Đinh Mùi 2027','Giảm 30.000đ / cuốn cho 4 đầu sách bán chạy','FIXED',30000,NULL,0,'BOOK','2027-01-20 00:00:00.000000','2027-02-10 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-12-01 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000004','KM-THETHAO','Tuần lễ sách thể thao','Giảm 15% sách Thể thao, tối đa 40.000đ / cuốn (đang tạm dừng)','PERCENT',15,40000,0,'CATEGORY','2026-11-25 00:00:00.000000','2026-12-20 23:59:59.000000',0,'5eed00a1-0000-4000-8000-000000000010','2026-11-20 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000005','HD-300K','Đơn từ 300.000đ giảm 20.000đ',NULL,'FIXED',20000,NULL,300000,'ORDER','2026-12-01 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-11-28 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000006','HD-500K','Đơn từ 500.000đ giảm 5%',NULL,'PERCENT',5,50000,500000,'ORDER','2026-12-01 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-11-28 09:00:00.000000');
+INSERT INTO `promotion` VALUES ('5eed00a1-0000-4000-9000-000000000001','5eed00a1-0000-4000-9000-000000000001','PERCENT',10,30000,0,'ALL','5eed00a1-0000-4000-8000-000000000010','2026-08-20 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000002','5eed00a1-0000-4000-b000-000000000001','PERCENT',20,50000,0,'CATEGORY','5eed00a1-0000-4000-8000-000000000010','2026-11-25 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000003','5eed00a1-0000-4000-9000-000000000003','FIXED',30000,NULL,0,'BOOK','5eed00a1-0000-4000-8000-000000000010','2026-12-01 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000004','5eed00a1-0000-4000-9000-000000000004','PERCENT',15,40000,0,'CATEGORY','5eed00a1-0000-4000-8000-000000000010','2026-11-20 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000005','5eed00a1-0000-4000-b000-000000000001','FIXED',20000,NULL,300000,'ORDER','5eed00a1-0000-4000-8000-000000000010','2026-11-28 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000006','5eed00a1-0000-4000-b000-000000000001','PERCENT',5,50000,500000,'ORDER','5eed00a1-0000-4000-8000-000000000010','2026-11-28 09:00:00.000000');
 /*!40000 ALTER TABLE `promotion` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -646,6 +640,42 @@ LOCK TABLES `promotion_category` WRITE;
 /*!40000 ALTER TABLE `promotion_category` DISABLE KEYS */;
 INSERT INTO `promotion_category` VALUES ('5eed00a1-0000-4000-9000-000000000002','0917517e-80e1-4f92-aafb-f8526efe56e0'),('5eed00a1-0000-4000-9000-000000000004','88a2951f-b6b3-4bc9-a62a-6b6f188561c6'),('5eed00a1-0000-4000-9000-000000000002','c8b73e85-de73-427e-9360-64e9df01377b');
 /*!40000 ALTER TABLE `promotion_category` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `promotion_program`
+--
+
+DROP TABLE IF EXISTS `promotion_program`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `promotion_program` (
+  `id` varchar(255) NOT NULL,
+  `code` varchar(30) NOT NULL COMMENT 'Mã chương trình, viết hoa',
+  `name` varchar(150) NOT NULL,
+  `description` varchar(500) DEFAULT NULL,
+  `start_at` datetime(6) NOT NULL,
+  `end_at` datetime(6) NOT NULL,
+  `status` int NOT NULL DEFAULT '1' COMMENT '1 đang bật, 0 tạm dừng',
+  `created_by` varchar(255) DEFAULT NULL COMMENT 'Nhân viên tạo chương trình',
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_promotion_program_code` (`code`),
+  KEY `idx_promotion_program_time` (`start_at`,`end_at`),
+  KEY `fk_promotion_program_created_by` (`created_by`),
+  CONSTRAINT `fk_promotion_program_created_by` FOREIGN KEY (`created_by`) REFERENCES `user` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `chk_promotion_program_time` CHECK ((`end_at` > `start_at`))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Chương trình khuyến mãi (gồm giảm theo sản phẩm, theo hóa đơn, voucher)';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `promotion_program`
+--
+
+LOCK TABLES `promotion_program` WRITE;
+/*!40000 ALTER TABLE `promotion_program` DISABLE KEYS */;
+INSERT INTO `promotion_program` VALUES ('5eed00a1-0000-4000-9000-000000000001','KM-QK2026','Mừng Quốc khánh 2/9','Giảm 10% mọi đầu sách, tối đa 30.000đ / cuốn','2026-08-25 00:00:00.000000','2026-09-10 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-08-20 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000003','KM-TET2027','Đón Tết Đinh Mùi 2027','Giảm 30.000đ / cuốn cho 4 đầu sách bán chạy','2027-01-20 00:00:00.000000','2027-02-10 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-12-01 09:00:00.000000'),('5eed00a1-0000-4000-9000-000000000004','KM-THETHAO','Tuần lễ sách thể thao','Giảm 15% sách Thể thao, tối đa 40.000đ / cuốn (đang tạm dừng)','2026-11-25 00:00:00.000000','2026-12-20 23:59:59.000000',0,'5eed00a1-0000-4000-8000-000000000010','2026-11-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000001','WELCOME10','Chào bạn mới','Giảm 10% (tối đa 30.000đ) cho đơn từ 100.000đ','2025-01-01 00:00:00.000000','2027-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2024-12-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000002','SALE50K','Giảm 50K đơn từ 300K','Giảm 50.000đ cho đơn từ 300.000đ, mỗi khách dùng tối đa 2 lần','2026-01-01 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2025-12-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000003','BLACKFRIDAY','Black Friday 2026','Giảm 15% (tối đa 100.000đ) cho đơn từ 200.000đ','2026-11-20 00:00:00.000000','2026-11-30 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-11-10 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000005','VIP100K','Tri ân khách VIP','Giảm 100.000đ cho đơn từ 1.000.000đ (đang tạm dừng)','2026-01-01 00:00:00.000000','2027-06-30 23:59:59.000000',0,'5eed00a1-0000-4000-8000-000000000010','2025-12-20 09:00:00.000000'),('5eed00a1-0000-4000-b000-000000000001','KM-GS2026','Giáng sinh an lành','Giảm giá sách theo thể loại, giảm thêm cho đơn từ 300.000đ và tặng mã XMAS2026','2026-12-01 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-11-25 09:00:00.000000');
+/*!40000 ALTER TABLE `promotion_program` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
@@ -786,6 +816,7 @@ DROP TABLE IF EXISTS `voucher`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `voucher` (
   `id` varchar(255) NOT NULL,
+  `program_id` varchar(255) NOT NULL COMMENT 'Chương trình chứa voucher này',
   `code` varchar(30) NOT NULL COMMENT 'Mã khách nhập, viết hoa',
   `name` varchar(150) NOT NULL,
   `description` varchar(500) DEFAULT NULL,
@@ -796,19 +827,17 @@ CREATE TABLE `voucher` (
   `usage_limit` int NOT NULL COMMENT 'Tổng số lượt dùng tối đa',
   `used_count` int NOT NULL DEFAULT '0' COMMENT 'Số lượt đã dùng',
   `per_user_limit` int NOT NULL DEFAULT '1' COMMENT 'Số lần mỗi khách được dùng',
-  `start_at` datetime(6) NOT NULL,
-  `end_at` datetime(6) NOT NULL,
-  `status` int NOT NULL DEFAULT '1' COMMENT '1 đang bật, 0 tạm dừng',
   `created_by` varchar(255) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_voucher_code` (`code`),
   KEY `fk_voucher_created_by` (`created_by`),
+  KEY `fk_voucher_program` (`program_id`),
   CONSTRAINT `fk_voucher_created_by` FOREIGN KEY (`created_by`) REFERENCES `user` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `chk_voucher_time` CHECK ((`end_at` > `start_at`)),
+  CONSTRAINT `fk_voucher_program` FOREIGN KEY (`program_id`) REFERENCES `promotion_program` (`id`),
   CONSTRAINT `chk_voucher_usage` CHECK (((`used_count` >= 0) and (`used_count` <= `usage_limit`))),
   CONSTRAINT `chk_voucher_value` CHECK ((`discount_value` > 0))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Mã giảm giá';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Mã giảm giá thuộc chương trình khuyến mãi';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -817,7 +846,7 @@ CREATE TABLE `voucher` (
 
 LOCK TABLES `voucher` WRITE;
 /*!40000 ALTER TABLE `voucher` DISABLE KEYS */;
-INSERT INTO `voucher` VALUES ('5eed00a1-0000-4000-a000-000000000001','WELCOME10','Chào bạn mới','Giảm 10% (tối đa 30.000đ) cho đơn từ 100.000đ','PERCENT',10,30000,100000,500,6,1,'2025-01-01 00:00:00.000000','2027-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2024-12-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000002','SALE50K','Giảm 50K đơn từ 300K','Giảm 50.000đ cho đơn từ 300.000đ, mỗi khách dùng tối đa 2 lần','FIXED',50000,NULL,300000,200,8,2,'2026-01-01 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2025-12-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000003','BLACKFRIDAY','Black Friday 2026','Giảm 15% (tối đa 100.000đ) cho đơn từ 200.000đ','PERCENT',15,100000,200000,100,1,1,'2026-11-20 00:00:00.000000','2026-11-30 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-11-10 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000004','XMAS2026','Quà Giáng sinh','Giảm 30.000đ cho đơn từ 150.000đ','FIXED',30000,NULL,150000,50,0,1,'2026-12-15 00:00:00.000000','2026-12-31 23:59:59.000000',1,'5eed00a1-0000-4000-8000-000000000010','2026-12-01 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000005','VIP100K','Tri ân khách VIP','Giảm 100.000đ cho đơn từ 1.000.000đ (đang tạm dừng)','FIXED',100000,NULL,1000000,20,0,1,'2026-01-01 00:00:00.000000','2027-06-30 23:59:59.000000',0,'5eed00a1-0000-4000-8000-000000000010','2025-12-20 09:00:00.000000');
+INSERT INTO `voucher` VALUES ('5eed00a1-0000-4000-a000-000000000001','5eed00a1-0000-4000-a000-000000000001','WELCOME10','Chào bạn mới','Giảm 10% (tối đa 30.000đ) cho đơn từ 100.000đ','PERCENT',10,30000,100000,500,6,1,'5eed00a1-0000-4000-8000-000000000010','2024-12-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000002','5eed00a1-0000-4000-a000-000000000002','SALE50K','Giảm 50K đơn từ 300K','Giảm 50.000đ cho đơn từ 300.000đ, mỗi khách dùng tối đa 2 lần','FIXED',50000,NULL,300000,200,8,2,'5eed00a1-0000-4000-8000-000000000010','2025-12-20 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000003','5eed00a1-0000-4000-a000-000000000003','BLACKFRIDAY','Black Friday 2026','Giảm 15% (tối đa 100.000đ) cho đơn từ 200.000đ','PERCENT',15,100000,200000,100,1,1,'5eed00a1-0000-4000-8000-000000000010','2026-11-10 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000004','5eed00a1-0000-4000-b000-000000000001','XMAS2026','Quà Giáng sinh','Giảm 30.000đ cho đơn từ 150.000đ','FIXED',30000,NULL,150000,50,0,1,'5eed00a1-0000-4000-8000-000000000010','2026-12-01 09:00:00.000000'),('5eed00a1-0000-4000-a000-000000000005','5eed00a1-0000-4000-a000-000000000005','VIP100K','Tri ân khách VIP','Giảm 100.000đ cho đơn từ 1.000.000đ (đang tạm dừng)','FIXED',100000,NULL,1000000,20,0,1,'5eed00a1-0000-4000-8000-000000000010','2025-12-20 09:00:00.000000');
 /*!40000 ALTER TABLE `voucher` ENABLE KEYS */;
 UNLOCK TABLES;
 
