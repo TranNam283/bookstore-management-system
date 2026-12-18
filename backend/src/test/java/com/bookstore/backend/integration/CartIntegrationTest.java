@@ -148,7 +148,7 @@ class CartIntegrationTest {
   }
 
   @Test
-  void addItemToCart_shouldLimitMax15() throws Exception {
+  void addItemToCart_shouldAllowQuantityAbove15WithinStock() throws Exception {
     item.setQuantity(14);
     cartItemRepository.save(item);
 
@@ -160,14 +160,33 @@ class CartIntegrationTest {
             post("/api/cart")
                 .param("userId", user.getId())
                 .param("bookId", book.getId())
-                .param("quantity", "10") // 14 + 10 = 24 → capped to 15
+                .param("quantity", "10")
                 .with(csrf()))
         .andExpect(status().isOk());
 
     CartItem updated =
         cartItemRepository.findByCartIdAndBookId(cart.getId(), book.getId()).orElseThrow();
 
-    assertThat(updated.getQuantity()).isEqualTo(15);
+    assertThat(updated.getQuantity()).isEqualTo(24);
+  }
+
+  @Test
+  void addItemToCart_shouldCreateNewItemAbove15WithinStock() throws Exception {
+    cartItemRepository.deleteAll();
+
+    mockMvc
+        .perform(
+            post("/api/cart")
+                .param("userId", user.getId())
+                .param("bookId", book.getId())
+                .param("quantity", "16")
+                .with(csrf()))
+        .andExpect(status().isOk());
+
+    CartItem created =
+        cartItemRepository.findByCartIdAndBookId(cart.getId(), book.getId()).orElseThrow();
+
+    assertThat(created.getQuantity()).isEqualTo(16);
   }
 
   // Cập nhật sản phẩm

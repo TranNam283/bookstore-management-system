@@ -36,10 +36,6 @@ const STATUS_FILTERS: { label: string; value: string | null }[] = [
   { label: "Trả hàng", value: "5" },
 ];
 
-/** Tổng tiền giảm của hóa đơn: theo sản phẩm + theo hóa đơn + voucher. */
-const allDiscount = (o: { discountTotal?: number; orderDiscount?: number; voucherDiscount?: number }) =>
-  (o.discountTotal ?? 0) + (o.orderDiscount ?? 0) + (o.voucherDiscount ?? 0);
-
 function Order() {
   const [searchParams, setSearchParams] = useSearchParams();
   const statusParam = searchParams.get("status");
@@ -183,21 +179,13 @@ function Order() {
                   <th>#</th>
                   <SortableTh field="orderCode" label="Mã đơn" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh field="createdAt" label="Ngày đặt" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
-                  <SortableTh field="fullname" label="Người nhận" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
-                  <SortableTh field="city" label="Thành phố" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
-                  <th>TT</th>
-                  <SortableTh field="totalQuantity" label="SL" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="num" />
-                  <SortableTh field="subtotal" label="Trước giảm" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="num" />
-                  <SortableTh field="discountTotal" label="Giảm" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="num" />
-                  <SortableTh field="total" label="Tổng tiền" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="num" />
-                  <SortableTh field="staffName" label="NV xác nhận" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh field="status" label="Trạng thái" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                 </tr>
               </thead>
               <tbody>
                 {isLoading && orders.length === 0 ? (
                   <tr>
-                    <td colSpan={12}>
+                    <td colSpan={4}>
                       <Loading height={60} size={40} color="black" thickness={2} />
                     </td>
                   </tr>
@@ -214,20 +202,6 @@ function Order() {
                       <td className="text-gray-400">{(page - 1) * limit + index + 1}</td>
                       <td className="font-semibold">{order.orderCode}</td>
                       <td>{formatDateTime(order.createdAt)}</td>
-                      <td>{order.fullname}</td>
-                      <td>{order.city}</td>
-                      <td className="uppercase">{order.paymethod}</td>
-                      <td className="num">{order.totalQuantity}</td>
-                      <td className="num">{formatNumber(order.subtotal)}</td>
-                      <td
-                        className="num text-red-600"
-                        title={`Giảm SP ${formatNumber(order.discountTotal)} + giảm hóa đơn ${formatNumber(order.orderDiscount)} + voucher ${formatNumber(order.voucherDiscount)}`}
-                      >
-                        {allDiscount(order) ? `-${formatNumber(allDiscount(order))}` : "0"}
-                        {order.voucherCode && <span className="ml-1 rounded bg-red-50 px-1 text-[10.5px] font-semibold">V</span>}
-                      </td>
-                      <td className="num font-semibold">{formatNumber(order.total)}</td>
-                      <td>{order.staffName ?? <span className="text-gray-400">-</span>}</td>
                       <td>
                         <Badge tone={ORDER_STATUS_TONE[order.status]}>{ORDER_STATUS[order.status]}</Badge>
                         {order.returnStatus === "REQUESTED" && (
@@ -240,7 +214,7 @@ function Order() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={12} className="text-center text-gray-500 py-6">
+                    <td colSpan={4} className="text-center text-gray-500 py-6">
                       Không có hóa đơn phù hợp
                     </td>
                   </tr>
@@ -249,14 +223,8 @@ function Order() {
               {orders.length > 0 && (
                 <tfoot>
                   <tr>
-                    <td colSpan={6}>Tổng {formatNumber(summary.count)} hóa đơn (theo bộ lọc)</td>
-                    <td className="num">{formatNumber(summary.totalQuantity)}</td>
-                    <td className="num">{formatNumber(summary.subtotal)}</td>
-                    <td className="num">
-                      {allDiscount(summary) ? `-${formatNumber(allDiscount(summary))}` : "0"}
-                    </td>
-                    <td className="num">{formatNumber(summary.total)}</td>
-                    <td colSpan={2}></td>
+                    <td colSpan={3}>Tổng {formatNumber(summary.count)} hóa đơn (theo bộ lọc)</td>
+                    <td></td>
                   </tr>
                 </tfoot>
               )}

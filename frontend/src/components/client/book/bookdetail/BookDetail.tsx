@@ -16,26 +16,39 @@ type Props = {
 
 function BookDetail({ book }: Props) {
   const navigate = useNavigate();
-  const max = 15;
 
   const { user } = useGetCurrentUser("client");
   const { addItem, isLoading: isLoadingAddItem } = useAddItemToCart();
   const { cart, mutate } = useGetCart(user?.id || "");
 
-  const [quantity, setQuantity] = useState<number>(1);
+  const [quantity, setQuantity] = useState("1");
+  const quantityValue = Number(quantity);
 
   const HandleIncrement = () => {
-    const maxQuantity = book?.stock > max ? max : book?.stock;
-    setQuantity((prev) => (prev < maxQuantity ? prev + 1 : prev));
+    setQuantity((prev) => {
+      const currentQuantity = Number(prev) || 1;
+      return String(
+        currentQuantity < book.stock ? currentQuantity + 1 : currentQuantity,
+      );
+    });
   };
 
   const HandleDecrement = () => {
-    setQuantity((prev) => (prev > 1 ? prev - 1 : prev));
+    setQuantity((prev) => {
+      const currentQuantity = Number(prev) || 1;
+      return String(currentQuantity > 1 ? currentQuantity - 1 : 1);
+    });
   };
 
   const handleAddItemToCart = async () => {
     if (book.stock === 0) {
       toast.error(`Sách đã hết hàng`);
+      return;
+    }
+
+    const requestedQuantity = Number(quantity);
+    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
+      toast.error("Vui lòng nhập số lượng là số nguyên lớn hơn 0");
       return;
     }
 
@@ -50,9 +63,9 @@ function BookDetail({ book }: Props) {
     );
 
     const currentQuantity = existingItem ? existingItem.quantity : 0;
-    const newQuantity = currentQuantity + quantity;
+    const newQuantity = currentQuantity + requestedQuantity;
 
-    const maxQuantity = Math.min(book.stock, max);
+    const maxQuantity = book.stock;
 
     if (newQuantity > maxQuantity) {
       toast(`Cuốn sách này bạn chỉ có thể mua tối đa ${maxQuantity}`);
@@ -60,7 +73,7 @@ function BookDetail({ book }: Props) {
     }
 
     try {
-      await addItem(user.id, book?.id, quantity);
+      await addItem(user.id, book?.id, requestedQuantity);
       mutate();
     } catch (err: any) {
       toast.error(err?.response?.data?.message);
@@ -116,7 +129,7 @@ function BookDetail({ book }: Props) {
                         <button
                           type="button"
                           onClick={HandleDecrement}
-                          disabled={quantity <= 1}
+                          disabled={quantityValue <= 1}
                           className=" p-3 h-11 outline-none"
                         >
                           <HiOutlineMinusSmall size={22} />
@@ -124,19 +137,18 @@ function BookDetail({ book }: Props) {
                         <input
                           type="number"
                           name="quantity"
-                          readOnly
+                          onChange={(event) => setQuantity(event.target.value)}
                           className="h-11 text-center text-black w-11 outline-none placeholder:text-[1.2rem] font-medium"
                           placeholder="1"
                           min={1}
-                          max={book?.stock > max ? max : book?.stock}
+                          step={1}
+                          max={book.stock}
                           value={quantity}
                         />
                         <button
                           type="button"
                           onClick={HandleIncrement}
-                          disabled={
-                            quantity >= (book?.stock > max ? max : book?.stock)
-                          }
+                          disabled={quantityValue >= book.stock}
                           className=" p-3 h-11 outline-none"
                         >
                           <HiOutlinePlusSmall size={22} />

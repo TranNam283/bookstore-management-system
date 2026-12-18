@@ -16,7 +16,6 @@ type Props = {
 
 function CartItem({ cart, mutate }: Props) {
   const navigate = useNavigate();
-  const max = 15;
   const { removeItem, isLoading: isLoadingRemove } = useRemoveItemCart();
   const { changeQuantity, isLoading: isLoadingChangeQuantity } =
     useChangeQuantityItemCart();
@@ -55,10 +54,8 @@ function CartItem({ cart, mutate }: Props) {
     currentQuantity: number,
     stock: number
   ) => {
-    const limit = stock > max ? max : stock; // số lượng tối đa có thể mua
-
-    if (currentQuantity >= limit) {
-      toast.error("Số lượng tối đa hiện có cho cuốn sách này là " + limit);
+    if (currentQuantity >= stock) {
+      toast.error("Số lượng tối đa hiện có cho cuốn sách này là " + stock);
       return;
     }
 
