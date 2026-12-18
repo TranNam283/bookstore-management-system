@@ -7,6 +7,7 @@ import { formatNumber } from "../../../utils/format";
 import { PROMO_SCOPE, describeDiscount } from "../../../utils/labels";
 import { normalizeText } from "../../../utils/text";
 import { type PartKind, type RuleDraft, type VoucherDraft, describeRule, money } from "./programDrafts";
+import { ORDER_PRESETS, PRODUCT_PRESETS, VOUCHER_PRESETS } from "./programTemplates";
 
 const input = "w-full border border-gray-300 px-2 py-[5px] text-[13px] outline-none focus:border-blue-500";
 const labelCls = "flex flex-col gap-0.5 text-[12px] text-gray-600";
@@ -16,6 +17,25 @@ const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
 const stopEnter = (e: React.KeyboardEvent) => {
   if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault();
 };
+
+/** Hàng nút "Mẫu nhanh": bấm để điền sẵn mức giảm. */
+function Presets<T extends { label: string }>({ items, onPick }: { items: readonly T[]; onPick: (item: T) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1 text-[12px]">
+      <span className="text-gray-500">Mẫu nhanh:</span>
+      {items.map((p) => (
+        <button
+          key={p.label}
+          type="button"
+          onClick={() => onPick(p)}
+          className="border border-gray-300 bg-white px-1.5 py-[1px] hover:border-[#C62028] hover:text-[#C62028]"
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function EditorButtons({ saving, onSave, onCancel }: { saving?: boolean; onSave: () => void; onCancel: () => void }) {
   return (
@@ -85,8 +105,18 @@ function RuleEditor({
     });
   };
 
+  type Preset = { discountType: "PERCENT" | "FIXED"; discountValue: number; maxDiscount?: number; minOrderValue?: number };
+  const pick = (p: Preset) =>
+    set({
+      discountType: p.discountType,
+      discountValue: String(p.discountValue),
+      maxDiscount: p.maxDiscount ? String(p.maxDiscount) : "",
+      ...(isOrder ? { minOrderValue: String(p.minOrderValue ?? 0) } : {}),
+    });
+
   return (
     <div onKeyDown={stopEnter} className="space-y-2 border border-blue-200 bg-blue-50/40 p-2">
+      <Presets<Preset & { label: string }> items={isOrder ? ORDER_PRESETS : PRODUCT_PRESETS} onPick={pick} />
       <div className="grid grid-cols-2 gap-2">
         <label className={labelCls}>
           Hình thức giảm
@@ -209,6 +239,22 @@ function VoucherEditor({
 
   return (
     <div onKeyDown={stopEnter} className="space-y-2 border border-blue-200 bg-blue-50/40 p-2">
+      <Presets
+        items={VOUCHER_PRESETS}
+        onPick={(p) =>
+          set({
+            // mã, tên chỉ điền khi đang trống để không ghi đè mã đã gõ
+            code: form.code || p.code,
+            name: form.name || p.name,
+            discountType: p.discountType,
+            discountValue: String(p.discountValue),
+            maxDiscount: "maxDiscount" in p ? String(p.maxDiscount) : "",
+            minOrderValue: String(p.minOrderValue),
+            usageLimit: String(p.usageLimit),
+            perUserLimit: String(p.perUserLimit),
+          })
+        }
+      />
       <div className="grid grid-cols-2 gap-2">
         <label className={labelCls}>
           Mã voucher *

@@ -48,7 +48,7 @@ function VoucherBox({ userId, appliedCode, applying, error, onApply, onRemove }:
                 if (code.trim()) onApply(code.trim());
               }
             }}
-            placeholder="Nhập mã, ví dụ SALE50K"
+            placeholder="Nhập mã, ví dụ XMAS2026"
             className="flex-1 rounded border border-gray-300 px-3 py-2 font-mono uppercase outline-none focus:border-gray-500"
           />
           <button

@@ -347,7 +347,7 @@ WHERE o.user_id = (SELECT u.id FROM user u WHERE u.role = 3 AND EXISTS (SELECT 1
 ORDER BY o.created_at DESC, b.title;
 
 -- =====================================================================
--- 12. CHƯƠNG TRÌNH KHUYẾN MÃI (V6, V7, V10)
+-- 12. CHƯƠNG TRÌNH KHUYẾN MÃI (V6, V7, V10, V11)
 --     1 chương trình gồm 3 phần: giảm theo sản phẩm, giảm theo hóa đơn, voucher
 -- =====================================================================
 
@@ -421,13 +421,13 @@ LEFT JOIN voucher_usage u ON u.voucher_id = v.id
 GROUP BY v.id, g.name, v.code, v.name, v.used_count, v.usage_limit
 ORDER BY tong_giam DESC;
 
--- 12f. Lịch sử dùng mã SALE50K: hóa đơn nào, khách nào, giảm bao nhiêu
+-- 12f. Lịch sử dùng mã XMAS2026: hóa đơn nào, khách nào, giảm bao nhiêu
 SELECT o.order_code, u.fullname AS khach_hang, vu.used_at, vu.discount_amount, o.total
 FROM voucher_usage vu
 JOIN voucher v ON v.id = vu.voucher_id
 JOIN orders o ON o.id = vu.order_id
 JOIN user u ON u.id = vu.user_id
-WHERE v.code = 'SALE50K'
+WHERE v.code = 'XMAS2026'
 ORDER BY vu.used_at DESC;
 
 -- 12g. Kiểm tra: tổng thanh toán = SUM(thành tiền từng dòng) - giảm theo hóa đơn - giảm voucher

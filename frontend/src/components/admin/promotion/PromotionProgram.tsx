@@ -14,8 +14,15 @@ import InputSearch from "../InputSearch";
 import Loading from "../../Loading";
 import useAdvancedSearch, { useAdvancedSearchState } from "../../../hooks/admin/useAdvancedSearch";
 import useAdminRole from "../../../hooks/admin/useAdminRole";
+import useGetCategories1 from "../../../hooks/admin/useGetCategories1";
 import { adminAuthHeader } from "../../../utils/adminAuth";
-import type { PromotionProgram as ProgramType, PromotionProgramDetail, SearchField } from "../../../types/type";
+import type {
+  AdvancedSearchRequest,
+  Book,
+  PromotionProgram as ProgramType,
+  PromotionProgramDetail,
+  SearchField,
+} from "../../../types/type";
 import { ORDER_STATUS, formatDate, formatDateTime, formatMoney, formatNumber } from "../../../utils/format";
 import { ORDER_STATUS_TONE, PROMO_STATE } from "../../../utils/labels";
 import { ProgramParts } from "./ProgramParts";
@@ -28,6 +35,7 @@ import {
   voucherFromServer,
   voucherPayload,
 } from "./programDrafts";
+import { PROGRAM_TEMPLATES, type ProgramTemplate, buildFromTemplate, inputDate } from "./programTemplates";
 
 const API = `${import.meta.env.VITE_BACKEND_URL}/api`;
 const fetcher = (url: string) => axios.get(url).then((r) => r.data);
@@ -209,6 +217,7 @@ function PromotionProgram() {
               <ProgramForm
                 key={mode === "edit" ? selected?.id : "new"}
                 program={mode === "edit" ? selected : undefined}
+                existingCodes={items.map((p) => p.code)}
                 onCancel={() => setMode("detail")}
                 onSaved={(id) => {
                   mutate();
@@ -507,33 +516,45 @@ function ProgramDetail({
  */
 function ProgramForm({
   program,
+  existingCodes,
   onCancel,
   onSaved,
 }: {
   program?: ProgramType;
+  existingCodes: string[];
   onCancel: () => void;
   onSaved: (id: string) => void;
 }) {
   const isEdit = !!program;
-  const defaultTime = () => {
-    const now = new Date();
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    return { start: `${day(now)}T00:00`, end: `${day(new Date(now.getTime() + 14 * 86400000))}T23:59` };
-  };
   const [form, setForm] = useState(() => ({
     code: program?.code ?? "",
     name: program?.name ?? "",
     description: program?.description ?? "",
-    startAt: program ? toInputDate(program.startAt) : defaultTime().start,
-    endAt: program ? toInputDate(program.endAt) : defaultTime().end,
+    startAt: program ? toInputDate(program.startAt) : inputDate(0, "00:00"),
+    endAt: program ? toInputDate(program.endAt) : inputDate(14, "23:59"),
     status: program?.status ?? 1,
   }));
   const [productRules, setProductRules] = useState<RuleDraft[]>([]);
   const [orderRules, setOrderRules] = useState<RuleDraft[]>([]);
   const [vouchers, setVouchers] = useState<VoucherDraft[]>([]);
   const [saving, setSaving] = useState(false);
+  const [picked, setPicked] = useState<{ code: string; run: number } | null>(null);
   const set = (patch: Partial<typeof form>) => setForm((f) => ({ ...f, ...patch }));
+
+  // dữ liệu cho mẫu: thể loại theo tên, sách bán chạy
+  const { categories } = useGetCategories1();
+  const bookRequest: AdvancedSearchRequest = useMemo(() => ({ groups: [], page: 1, limit: 500 }), []);
+  const { items: books } = useAdvancedSearch<Book>("/api/book/admin/search", bookRequest);
+
+  // bấm mẫu: điền sẵn thông tin + cả 3 phần (vẫn sửa được trước khi lưu)
+  const applyTemplate = (t: ProgramTemplate) => {
+    const filled = buildFromTemplate(t, { categories, books, existingCodes });
+    setForm(filled.info);
+    setProductRules(filled.productRules);
+    setOrderRules(filled.orderRules);
+    setVouchers(filled.vouchers);
+    setPicked((p) => ({ code: t.code, run: (p?.run ?? 0) + 1 }));
+  };
 
   // thêm / sửa / xóa phần ngay trên trình duyệt, gửi cùng lúc khi bấm Tạo chương trình
   const upsert = <T,>(list: T[], item: T, index: number | null) =>
@@ -575,6 +596,29 @@ function ProgramForm({
           Đóng
         </button>
       </div>
+      {!isEdit && (
+        <div className="border border-dashed border-gray-300 bg-gray-50 p-2">
+          <div className="mb-1 text-[12px] text-gray-600">
+            Chọn nhanh mẫu: điền sẵn thông tin và cả 3 phần, sửa lại được trước khi lưu
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {PROGRAM_TEMPLATES.map((t) => (
+              <button
+                key={t.code}
+                type="button"
+                onClick={() => applyTemplate(t)}
+                className={`border px-2 py-[3px] text-[12.5px] ${
+                  picked?.code === t.code
+                    ? "border-[#C62028] bg-red-50 font-medium text-[#C62028]"
+                    : "border-gray-300 bg-white hover:border-[#C62028] hover:text-[#C62028]"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <label className={label}>
           Mã chương trình *
@@ -611,6 +655,7 @@ function ProgramForm({
         </p>
       ) : (
         <ProgramParts
+          key={picked?.run ?? 0}
           productRules={productRules}
           orderRules={orderRules}
           vouchers={vouchers}
