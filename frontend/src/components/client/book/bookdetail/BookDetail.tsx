@@ -15,7 +15,6 @@ type Props = {
 
 function BookDetail({ book }: Props) {
   const navigate = useNavigate();
-  const max = 15;
 
   const { user } = useGetCurrentUser("client");
   const { addItem, isLoading: isLoadingAddItem } = useAddItemToCart();
@@ -26,6 +25,12 @@ function BookDetail({ book }: Props) {
   const handleAddItemToCart = async () => {
     if (book.stock === 0) {
       toast.error(`Sách đã hết hàng`);
+      return;
+    }
+
+    const requestedQuantity = Number(quantity);
+    if (!Number.isInteger(requestedQuantity) || requestedQuantity < 1) {
+      toast.error("Vui lòng nhập số lượng là số nguyên lớn hơn 0");
       return;
     }
 
@@ -40,9 +45,9 @@ function BookDetail({ book }: Props) {
     );
 
     const currentQuantity = existingItem ? existingItem.quantity : 0;
-    const newQuantity = currentQuantity + quantity;
+    const newQuantity = currentQuantity + requestedQuantity;
 
-    const maxQuantity = Math.min(book.stock, max);
+    const maxQuantity = book.stock;
 
     if (newQuantity > maxQuantity) {
       toast(`Cuốn sách này bạn chỉ có thể mua tối đa ${maxQuantity}`);
@@ -50,7 +55,7 @@ function BookDetail({ book }: Props) {
     }
 
     try {
-      await addItem(user.id, book?.id, quantity);
+      await addItem(user.id, book?.id, requestedQuantity);
       mutate();
     } catch (err: any) {
       toast.error(err?.response?.data?.message);
@@ -104,7 +109,7 @@ function BookDetail({ book }: Props) {
                       <h5 className="font-medium">Số lượng:</h5>
                       <QuantityInput
                         value={quantity}
-                        max={Math.min(book.stock, max)}
+                        max={book.stock}
                         onChange={setQuantity}
                       />
                     </div>

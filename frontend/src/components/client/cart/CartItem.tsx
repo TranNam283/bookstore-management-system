@@ -15,7 +15,6 @@ type Props = {
 
 function CartItem({ cart, mutate }: Props) {
   const navigate = useNavigate();
-  const max = 15;
   const { removeItem, isLoading: isLoadingRemove } = useRemoveItemCart();
   const { changeQuantity, isLoading: isLoadingChangeQuantity } =
     useChangeQuantityItemCart();
@@ -155,7 +154,7 @@ function CartItem({ cart, mutate }: Props) {
                             <QuantityInput
                               size="sm"
                               value={item.quantity}
-                              max={Math.min(item.stock, max)}
+                              max={item.stock}
                               disabled={isLoadingChangeQuantity}
                               onChange={(quantity) =>
                                 handleChangeQuantity(item.id, quantity)

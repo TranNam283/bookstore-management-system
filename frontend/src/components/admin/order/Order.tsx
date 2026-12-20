@@ -178,14 +178,13 @@ function Order() {
                 <tr>
                   <SortableTh field="orderCode" label="Mã đơn" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh field="createdAt" label="Ngày đặt" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
-                  <SortableTh field="total" label="Tổng tiền" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="num" />
                   <SortableTh field="status" label="Trạng thái" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                 </tr>
               </thead>
               <tbody>
                 {isLoading && orders.length === 0 ? (
                   <tr>
-                    <td colSpan={4}>
+                    <td colSpan={3}>
                       <Loading height={60} size={40} color="black" thickness={2} />
                     </td>
                   </tr>
@@ -201,7 +200,6 @@ function Order() {
                     >
                       <td className="font-semibold">{order.orderCode}</td>
                       <td>{formatDateTime(order.createdAt)}</td>
-                      <td className="num font-semibold">{formatNumber(order.total)}</td>
                       <td>
                         <Badge tone={ORDER_STATUS_TONE[order.status]}>{ORDER_STATUS[order.status]}</Badge>
                         {order.returnStatus === "REQUESTED" && (
@@ -214,7 +212,7 @@ function Order() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={4} className="text-center text-gray-500 py-6">
+                    <td colSpan={3} className="text-center text-gray-500 py-6">
                       Không có hóa đơn phù hợp
                     </td>
                   </tr>
@@ -224,7 +222,6 @@ function Order() {
                 <tfoot>
                   <tr>
                     <td colSpan={2}>Tổng {formatNumber(summary.count)} hóa đơn (theo bộ lọc)</td>
-                    <td className="num">{formatNumber(summary.total)}</td>
                     <td></td>
                   </tr>
                 </tfoot>

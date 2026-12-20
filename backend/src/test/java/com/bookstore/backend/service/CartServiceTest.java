@@ -205,7 +205,7 @@ class CartServiceTest {
   }
 
   @Test
-  void testAddItemToCart_ExceedMaxLimit() {
+  void testAddItemToCart_QuantityAbove15WithinStock() {
     when(userRepository.findById("u1")).thenReturn(Optional.of(user));
     when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
     when(cartRepository.findByUserId("u1")).thenReturn(Optional.of(cart));
@@ -215,7 +215,16 @@ class CartServiceTest {
     book.setStock(20); // ⬅ đảm bảo không bị vượt stock
 
     assertDoesNotThrow(() -> cartService.addItemToCart("u1", "b1", 10));
-    assertEquals(15, item.getQuantity()); // max limit
+    assertEquals(20, item.getQuantity());
+  }
+
+  @Test
+  void testAddItemToCart_NewItemExceedsStock() {
+    when(userRepository.findById("u1")).thenReturn(Optional.of(user));
+    when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
+    book.setStock(5);
+
+    assertThrows(IllegalStateException.class, () -> cartService.addItemToCart("u1", "b1", 6));
   }
 
   // Cập nhật giỏ hàng
@@ -244,10 +253,11 @@ class CartServiceTest {
   }
 
   @Test
-  void testUpdateItem_ExceedMaxLimit() {
+  void testUpdateItem_QuantityAbove15WithinStock() {
     when(cartItemRepository.findById("ci1")).thenReturn(Optional.of(item));
+    item.getBook().setStock(100);
     assertDoesNotThrow(() -> cartService.updateCartItemQuantity("ci1", 50));
-    assertEquals(15, item.getQuantity());
+    assertEquals(50, item.getQuantity());
   }
 
   @Test

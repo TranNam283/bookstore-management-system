@@ -22,7 +22,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class CartService {
-  private final int max = 15;
   private final CartRepository cartRepository;
   private final CartItemRepository cartItemRepository;
   private final BookRepository bookRepository;
@@ -94,6 +93,9 @@ public class CartService {
     if (quantity <= 0) {
       throw new IllegalArgumentException("Số lượng mua phải lớn hơn 0");
     }
+    if (quantity > book.getStock()) {
+      throw new IllegalStateException("Số lượng hiện có không đủ");
+    }
 
     Cart cart =
         cartRepository
@@ -116,18 +118,10 @@ public class CartService {
         throw new IllegalStateException("Số lượng hiện có không đủ");
       }
 
-      // Nếu vượt quá max, giới hạn bằng max
-      if (newQuantity > max) {
-        newQuantity = max;
-      }
-
       existingItem.setQuantity(newQuantity);
       cartItemRepository.save(existingItem);
     } else {
-
-      int finalQuantity = Math.min(quantity, Math.min(book.getStock(), max));
-
-      CartItem newItem = CartItem.builder().cart(cart).book(book).quantity(finalQuantity).build();
+      CartItem newItem = CartItem.builder().cart(cart).book(book).quantity(quantity).build();
 
       cartItemRepository.save(newItem);
     }
@@ -151,10 +145,6 @@ public class CartService {
 
     if (quantity > book.getStock()) {
       quantity = book.getStock();
-    }
-
-    if (quantity > max) {
-      quantity = max;
     }
 
     item.setQuantity(quantity);
