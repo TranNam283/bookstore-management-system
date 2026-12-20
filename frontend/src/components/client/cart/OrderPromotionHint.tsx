@@ -35,7 +35,7 @@ function OrderPromotionHint({ amount, showApplied = false }: Props) {
     <div className="space-y-1 text-[0.85rem]">
       {showApplied && applied && (
         <p className="text-[#C62028]">
-          Đơn hàng được giảm {applied.discount.toLocaleString("vi-VN")}₫ ({applied.p.name}) khi thanh toán.
+          Đơn hàng được giảm {applied.discount.toLocaleString("vi-VN")}₫ ({applied.p.programName}) khi thanh toán.
         </p>
       )}
       {next && (

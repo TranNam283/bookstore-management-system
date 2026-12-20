@@ -10,6 +10,7 @@ public final class CacheNames {
   public static final String EXPORT_RECEIPTS = "exportReceipts";
   public static final String STOCK_MOVEMENTS = "stockMovements";
   public static final String SUPPLIERS = "suppliers";
+  public static final String PROMOTION_PROGRAMS = "promotionPrograms";
   public static final String PROMOTIONS = "promotions";
   public static final String VOUCHERS = "vouchers";
   public static final String VOUCHER_USAGES = "voucherUsages";

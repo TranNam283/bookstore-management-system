@@ -4,7 +4,7 @@ import com.bookstore.backend.dto.BookDTO;
 import com.bookstore.backend.dto.ImportReceiptDTO;
 import com.bookstore.backend.dto.OrderDTO;
 import com.bookstore.backend.dto.OrderDetailDTO;
-import com.bookstore.backend.dto.PromotionDTO;
+import com.bookstore.backend.dto.PromotionProgramDTO;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,7 +16,6 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -385,91 +384,93 @@ public class StatisticsService {
     return lines.stream().mapToDouble(SoldLine::amount).sum();
   }
 
-  // ===================================================== hiệu quả khuyến mãi
+  // ===================================================== hiệu quả chương trình khuyến mãi
+
+  private static String lookup(Map<String, String> map, String key) {
+    return key == null ? null : map.get(key);
+  }
 
   /**
-   * Hiệu quả từng chương trình khuyến mãi, tính trên cache hóa đơn đã bán: số đơn, số cuốn, tổng
-   * tiền đã giảm cho khách, doanh thu các dòng hàng được khuyến mãi.
+   * Tiền giảm theo từng chương trình trong 1 hóa đơn = dòng hàng giảm theo sản phẩm + giảm theo hóa
+   * đơn + voucher. {@code programOfRule}: quy tắc -> chương trình; {@code programOfVoucher}: mã
+   * voucher -> chương trình.
    */
-  public Map<String, PromotionDTO> getPromotionEffects() {
-    Map<String, PromotionDTO> effects = new HashMap<>();
-    Map<String, Set<String>> ordersByPromotion = new HashMap<>();
-    for (OrderDTO order : orderService.getCachedOrders()) {
-      if (order.getStatus() == null
-          || !SOLD_STATUSES.contains(order.getStatus())
-          || order.getItems() == null) {
-        continue;
-      }
+  private static Map<String, Double> programDiscounts(
+      OrderDTO order, Map<String, String> programOfRule, Map<String, String> programOfVoucher) {
+    Map<String, Double> discounts = new LinkedHashMap<>();
+    if (order.getItems() != null) {
       for (OrderDetailDTO item : order.getItems()) {
-        if (item.getPromotionId() == null) {
-          continue;
+        String programId = lookup(programOfRule, item.getPromotionId());
+        if (programId != null) {
+          discounts.merge(programId, nz(item.getDiscountAmount()), Double::sum);
         }
-        PromotionDTO e = effects.computeIfAbsent(item.getPromotionId(), k -> new PromotionDTO());
-        ordersByPromotion
-            .computeIfAbsent(item.getPromotionId(), k -> new HashSet<>())
-            .add(Objects.requireNonNullElse(order.getId(), order.getOrderCode()));
-        e.setQuantity(e.getQuantity() + (item.getQuantity() == null ? 0 : item.getQuantity()));
-        e.setDiscountTotal(e.getDiscountTotal() + nz(item.getDiscountAmount()));
-        e.setRevenue(e.getRevenue() + nz(item.getLineTotal()));
       }
     }
-    // khuyến mãi theo hóa đơn: tiền giảm trên cả đơn, doanh thu = tổng thanh toán của đơn
+    String byOrder = lookup(programOfRule, order.getOrderPromotionId());
+    if (byOrder != null) {
+      discounts.merge(byOrder, nz(order.getOrderDiscount()), Double::sum);
+    }
+    String byVoucher = lookup(programOfVoucher, order.getVoucherCode());
+    if (byVoucher != null) {
+      discounts.merge(byVoucher, nz(order.getVoucherDiscount()), Double::sum);
+    }
+    return discounts;
+  }
+
+  /**
+   * Hiệu quả từng chương trình khuyến mãi (gộp cả 3 phần), tính trên cache hóa đơn đã bán: số đơn
+   * có áp dụng (mỗi đơn đếm 1 lần), tổng tiền đã giảm cho khách, doanh thu các đơn đó.
+   */
+  public Map<String, PromotionProgramDTO> getProgramEffects(
+      Map<String, String> programOfRule, Map<String, String> programOfVoucher) {
+    Map<String, PromotionProgramDTO> effects = new HashMap<>();
     for (OrderDTO order : orderService.getCachedOrders()) {
-      if (order.getOrderPromotionId() == null
-          || order.getStatus() == null
-          || !SOLD_STATUSES.contains(order.getStatus())) {
+      if (order.getStatus() == null || !SOLD_STATUSES.contains(order.getStatus())) {
         continue;
       }
-      PromotionDTO e =
-          effects.computeIfAbsent(order.getOrderPromotionId(), k -> new PromotionDTO());
-      ordersByPromotion
-          .computeIfAbsent(order.getOrderPromotionId(), k -> new HashSet<>())
-          .add(Objects.requireNonNullElse(order.getId(), order.getOrderCode()));
-      e.setQuantity(
-          e.getQuantity() + (order.getTotalQuantity() == null ? 0 : order.getTotalQuantity()));
-      e.setDiscountTotal(e.getDiscountTotal() + nz(order.getOrderDiscount()));
-      e.setRevenue(e.getRevenue() + nz(order.getTotal()));
+      programDiscounts(order, programOfRule, programOfVoucher)
+          .forEach(
+              (programId, discount) -> {
+                PromotionProgramDTO e =
+                    effects.computeIfAbsent(programId, k -> new PromotionProgramDTO());
+                e.setOrderCount(e.getOrderCount() + 1);
+                e.setDiscountTotal(e.getDiscountTotal() + discount);
+                e.setRevenue(e.getRevenue() + nz(order.getTotal()));
+              });
     }
-    ordersByPromotion.forEach((id, orders) -> effects.get(id).setOrderCount(orders.size()));
     return effects;
   }
 
-  /** Các hóa đơn có dòng hàng áp chương trình khuyến mãi {@code promotionId} (mới nhất trước). */
-  public List<Map<String, Object>> getPromotionOrders(String promotionId) {
+  /** Các hóa đơn có áp dụng chương trình {@code programId} (mới nhất trước) và phần đã dùng. */
+  public List<Map<String, Object>> getProgramOrders(
+      String programId, Map<String, String> programOfRule, Map<String, String> programOfVoucher) {
     List<Map<String, Object>> rows = new ArrayList<>();
     for (OrderDTO order : orderService.getCachedOrders()) {
-      if (order.getItems() == null) {
+      Double discount = programDiscounts(order, programOfRule, programOfVoucher).get(programId);
+      if (discount == null) {
         continue;
+      }
+      List<String> parts = new ArrayList<>();
+      if (order.getItems() != null
+          && order.getItems().stream()
+              .anyMatch(i -> programId.equals(lookup(programOfRule, i.getPromotionId())))) {
+        parts.add("Giảm sản phẩm");
+      }
+      if (programId.equals(lookup(programOfRule, order.getOrderPromotionId()))) {
+        parts.add("Giảm hóa đơn");
+      }
+      if (programId.equals(lookup(programOfVoucher, order.getVoucherCode()))) {
+        parts.add("Voucher " + order.getVoucherCode());
       }
       Map<String, Object> row = new LinkedHashMap<>();
-      if (promotionId.equals(order.getOrderPromotionId())) {
-        // khuyến mãi theo hóa đơn: giảm trên cả đơn
-        row.put("orderId", order.getId());
-        row.put("orderCode", order.getOrderCode());
-        row.put("createdAt", order.getCreatedAt());
-        row.put("customer", order.getFullname());
-        row.put("status", order.getStatus());
-        row.put("quantity", order.getTotalQuantity() == null ? 0 : order.getTotalQuantity());
-        row.put("discountAmount", nz(order.getOrderDiscount()));
-        row.put("lineTotal", nz(order.getTotal()));
-        rows.add(row);
-        continue;
-      }
-      List<OrderDetailDTO> lines =
-          order.getItems().stream().filter(i -> promotionId.equals(i.getPromotionId())).toList();
-      if (lines.isEmpty()) {
-        continue;
-      }
       row.put("orderId", order.getId());
       row.put("orderCode", order.getOrderCode());
       row.put("createdAt", order.getCreatedAt());
       row.put("customer", order.getFullname());
       row.put("status", order.getStatus());
-      row.put(
-          "quantity",
-          lines.stream().mapToInt(i -> i.getQuantity() == null ? 0 : i.getQuantity()).sum());
-      row.put("discountAmount", lines.stream().mapToDouble(i -> nz(i.getDiscountAmount())).sum());
-      row.put("lineTotal", lines.stream().mapToDouble(i -> nz(i.getLineTotal())).sum());
+      row.put("parts", parts);
+      row.put("discountAmount", discount);
+      row.put("total", nz(order.getTotal()));
       rows.add(row);
     }
     rows.sort(

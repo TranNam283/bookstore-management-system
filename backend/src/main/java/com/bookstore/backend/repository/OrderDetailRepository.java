@@ -13,6 +13,8 @@ public interface OrderDetailRepository extends JpaRepository<OrderDetail, String
 
   boolean existsByPromotion_Id(String promotionId);
 
+  boolean existsByPromotion_Program_Id(String programId);
+
   @Query(
       """
                 SELECT SUM(od.quantity)

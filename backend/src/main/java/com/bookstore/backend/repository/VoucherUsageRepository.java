@@ -12,5 +12,7 @@ public interface VoucherUsageRepository extends JpaRepository<VoucherUsage, Stri
 
   boolean existsByVoucher_Id(String voucherId);
 
+  boolean existsByVoucher_Program_Id(String programId);
+
   List<VoucherUsage> findAllByOrderByUsedAtDesc();
 }

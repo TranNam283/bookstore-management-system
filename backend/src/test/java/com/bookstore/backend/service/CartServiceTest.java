@@ -224,8 +224,7 @@ class CartServiceTest {
     when(bookRepository.findById("b1")).thenReturn(Optional.of(book));
     book.setStock(5);
 
-    assertThrows(
-        IllegalStateException.class, () -> cartService.addItemToCart("u1", "b1", 6));
+    assertThrows(IllegalStateException.class, () -> cartService.addItemToCart("u1", "b1", 6));
   }
 
   // Cập nhật giỏ hàng

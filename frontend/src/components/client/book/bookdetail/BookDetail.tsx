@@ -1,7 +1,5 @@
 import { memo, useState } from "react";
 import toast from "react-hot-toast";
-import { HiOutlineMinusSmall } from "react-icons/hi2";
-import { HiOutlinePlusSmall } from "react-icons/hi2";
 import { useNavigate } from "react-router-dom";
 import useGetCurrentUser from "../../../../hooks/useGetCurrentUser";
 import useGetCart from "../../../../hooks/client/useGetCart";
@@ -10,6 +8,7 @@ import type { Book } from "../../../../types/type";
 import BookGallery from "./BookGallery";
 import BookDescription from "./BookDescription";
 import BookInformation from "./BookInformation";
+import QuantityInput from "../../QuantityInput";
 type Props = {
   book: Book;
 };
@@ -21,24 +20,7 @@ function BookDetail({ book }: Props) {
   const { addItem, isLoading: isLoadingAddItem } = useAddItemToCart();
   const { cart, mutate } = useGetCart(user?.id || "");
 
-  const [quantity, setQuantity] = useState("1");
-  const quantityValue = Number(quantity);
-
-  const HandleIncrement = () => {
-    setQuantity((prev) => {
-      const currentQuantity = Number(prev) || 1;
-      return String(
-        currentQuantity < book.stock ? currentQuantity + 1 : currentQuantity,
-      );
-    });
-  };
-
-  const HandleDecrement = () => {
-    setQuantity((prev) => {
-      const currentQuantity = Number(prev) || 1;
-      return String(currentQuantity > 1 ? currentQuantity - 1 : 1);
-    });
-  };
+  const [quantity, setQuantity] = useState<number>(1);
 
   const handleAddItemToCart = async () => {
     if (book.stock === 0) {
@@ -125,35 +107,11 @@ function BookDetail({ book }: Props) {
                   <>
                     <div className="w-full flex items-center gap-[15px]">
                       <h5 className="font-medium">Số lượng:</h5>
-                      <div className="relative flex justify-between items-center max-w-[8rem] border border-gray-300 rounded-sm">
-                        <button
-                          type="button"
-                          onClick={HandleDecrement}
-                          disabled={quantityValue <= 1}
-                          className=" p-3 h-11 outline-none"
-                        >
-                          <HiOutlineMinusSmall size={22} />
-                        </button>
-                        <input
-                          type="number"
-                          name="quantity"
-                          onChange={(event) => setQuantity(event.target.value)}
-                          className="h-11 text-center text-black w-11 outline-none placeholder:text-[1.2rem] font-medium"
-                          placeholder="1"
-                          min={1}
-                          step={1}
-                          max={book.stock}
-                          value={quantity}
-                        />
-                        <button
-                          type="button"
-                          onClick={HandleIncrement}
-                          disabled={quantityValue >= book.stock}
-                          className=" p-3 h-11 outline-none"
-                        >
-                          <HiOutlinePlusSmall size={22} />
-                        </button>
-                      </div>
+                      <QuantityInput
+                        value={quantity}
+                        max={book.stock}
+                        onChange={setQuantity}
+                      />
                     </div>
 
                     <button

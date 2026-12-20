@@ -1,6 +1,7 @@
 package com.bookstore.backend.repository;
 
 import com.bookstore.backend.entities.Voucher;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -13,6 +14,8 @@ public interface VoucherRepository extends JpaRepository<Voucher, String> {
   boolean existsByCode(String code);
 
   boolean existsByCodeAndIdNot(String code, String id);
+
+  List<Voucher> findByProgram_Id(String programId);
 
   /**
    * Tăng 1 lượt dùng NẾU còn lượt (một câu UPDATE có điều kiện nên 2 khách đặt cùng lúc không thể

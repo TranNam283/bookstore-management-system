@@ -5,20 +5,18 @@ import com.bookstore.backend.cache.DataCacheRegistry;
 import com.bookstore.backend.cache.ListCache;
 import com.bookstore.backend.dto.VoucherDTO;
 import com.bookstore.backend.dto.VoucherUsageDTO;
-import com.bookstore.backend.dto.search.AdvancedSearchRequest;
-import com.bookstore.backend.dto.search.SearchResponse;
 import com.bookstore.backend.entities.Order;
+import com.bookstore.backend.entities.PromotionProgram;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.entities.Voucher;
 import com.bookstore.backend.entities.VoucherUsage;
+import com.bookstore.backend.repository.PromotionProgramRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.repository.VoucherRepository;
 import com.bookstore.backend.repository.VoucherUsageRepository;
-import com.bookstore.backend.utils.AdvancedFilter;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -27,8 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Voucher (mã giảm giá cho hóa đơn): thêm / sửa / tạm dừng, kiểm tra điều kiện khi khách áp mã, ghi
- * nhận lượt dùng khi đặt hàng và hoàn lượt khi hóa đơn bị hủy.
+ * Voucher (mã giảm giá cho hóa đơn) thuộc chương trình khuyến mãi: thêm / sửa / xóa, kiểm tra điều
+ * kiện khi khách áp mã, ghi nhận lượt dùng khi đặt hàng và hoàn lượt khi hóa đơn bị hủy. Thời gian
+ * và trạng thái lấy theo chương trình.
  */
 @Service
 public class VoucherService {
@@ -41,26 +40,28 @@ public class VoucherService {
 
   private final VoucherRepository voucherRepository;
   private final VoucherUsageRepository usageRepository;
+  private final PromotionProgramRepository programRepository;
   private final UserRepository userRepository;
   private final DataCacheRegistry cacheRegistry;
   private final ListCache<VoucherDTO> voucherCache;
   private final ListCache<VoucherUsageDTO> usageCache;
-  private final AdvancedFilter<VoucherDTO> voucherFilter = buildFilter();
 
   public VoucherService(
       VoucherRepository voucherRepository,
       VoucherUsageRepository usageRepository,
+      PromotionProgramRepository programRepository,
       UserRepository userRepository,
       DataCacheRegistry cacheRegistry) {
     this.voucherRepository = voucherRepository;
     this.usageRepository = usageRepository;
+    this.programRepository = programRepository;
     this.userRepository = userRepository;
     this.cacheRegistry = cacheRegistry;
     this.voucherCache =
         cacheRegistry.register(
             CacheNames.VOUCHERS,
             () ->
-                voucherRepository.findAll(Sort.by("startAt").descending()).stream()
+                voucherRepository.findAll(Sort.by("program.startAt").descending()).stream()
                     .map(VoucherService::toDTO)
                     .collect(Collectors.toList()));
     this.usageCache =
@@ -75,8 +76,12 @@ public class VoucherService {
   // ===================================================== chuyển đổi
 
   private static VoucherDTO toDTO(Voucher v) {
+    PromotionProgram program = v.getProgram();
     return VoucherDTO.builder()
         .id(v.getId())
+        .programId(program.getId())
+        .programCode(program.getCode())
+        .programName(program.getName())
         .code(v.getCode())
         .name(v.getName())
         .description(v.getDescription())
@@ -87,9 +92,9 @@ public class VoucherService {
         .usageLimit(v.getUsageLimit())
         .usedCount(v.getUsedCount())
         .perUserLimit(v.getPerUserLimit())
-        .startAt(v.getStartAt())
-        .endAt(v.getEndAt())
-        .status(v.getStatus())
+        .startAt(program.getStartAt())
+        .endAt(program.getEndAt())
+        .status(program.getStatus())
         .createdByName(v.getCreatedBy() != null ? v.getCreatedBy().getFullname() : null)
         .createdAt(v.getCreatedAt())
         .build();
@@ -149,6 +154,11 @@ public class VoucherService {
         .collect(Collectors.toList());
   }
 
+  /** Các voucher của một chương trình. */
+  public List<VoucherDTO> getByProgram(String programId) {
+    return getAll().stream().filter(v -> programId.equals(v.getProgramId())).toList();
+  }
+
   public VoucherDTO getById(String id) {
     return getAll().stream()
         .filter(v -> v.getId().equals(id))
@@ -178,43 +188,6 @@ public class VoucherService {
         .toList();
   }
 
-  private static AdvancedFilter<VoucherDTO> buildFilter() {
-    return new AdvancedFilter<VoucherDTO>()
-        .text("code", VoucherDTO::getCode)
-        .text("name", VoucherDTO::getName)
-        .text("discountType", VoucherDTO::getDiscountType)
-        .text("state", VoucherDTO::getState)
-        .number("status", VoucherDTO::getStatus)
-        .number("discountValue", VoucherDTO::getDiscountValue)
-        .number("minOrderValue", VoucherDTO::getMinOrderValue)
-        .number("usageLimit", VoucherDTO::getUsageLimit)
-        .number("usedCount", VoucherDTO::getUsedCount)
-        .number("remaining", VoucherDTO::getRemaining)
-        .number("totalDiscount", VoucherDTO::getTotalDiscount)
-        .date("startAt", VoucherDTO::getStartAt)
-        .date("endAt", VoucherDTO::getEndAt)
-        .keyword(VoucherDTO::getCode, VoucherDTO::getName);
-  }
-
-  public SearchResponse<VoucherDTO> search(AdvancedSearchRequest request) {
-    return voucherFilter.search(
-        getAll(),
-        request,
-        "startAt",
-        list -> {
-          Map<String, Object> summary = new LinkedHashMap<>();
-          summary.put("count", list.size());
-          summary.put(
-              "running",
-              list.stream().filter(v -> PromotionService.RUNNING.equals(v.getState())).count());
-          summary.put("usedCount", list.stream().mapToLong(VoucherDTO::getUsedCount).sum());
-          summary.put(
-              "totalDiscount", list.stream().mapToDouble(VoucherDTO::getTotalDiscount).sum());
-          return summary;
-        },
-        voucherCache.getLoadedAt());
-  }
-
   // ===================================================== áp mã khi đặt hàng
 
   /** Tiền giảm của voucher cho đơn có giá trị {@code amount}: theo % (có mức trần) hoặc cố định. */
@@ -240,15 +213,17 @@ public class VoucherService {
         voucherRepository
             .findByCode(code.trim().toUpperCase())
             .orElseThrow(() -> new IllegalArgumentException("Mã giảm giá không tồn tại"));
+    // thời gian, trạng thái theo chương trình khuyến mãi chứa mã
+    PromotionProgram program = v.getProgram();
     LocalDateTime now = now();
-    if (v.getStatus() == null || v.getStatus() != 1) {
+    if (program.getStatus() == null || program.getStatus() != 1) {
       throw new IllegalArgumentException("Mã giảm giá đang tạm dừng");
     }
-    if (now.isBefore(v.getStartAt())) {
+    if (now.isBefore(program.getStartAt())) {
       throw new IllegalArgumentException(
-          "Mã giảm giá chưa đến thời gian sử dụng (từ " + v.getStartAt().format(DAY) + ")");
+          "Mã giảm giá chưa đến thời gian sử dụng (từ " + program.getStartAt().format(DAY) + ")");
     }
-    if (now.isAfter(v.getEndAt())) {
+    if (now.isAfter(program.getEndAt())) {
       throw new IllegalArgumentException("Mã giảm giá đã hết hạn");
     }
     if (v.getUsedCount() >= v.getUsageLimit()) {
@@ -300,7 +275,7 @@ public class VoucherService {
             });
   }
 
-  // ===================================================== thêm / sửa / tạm dừng / xóa
+  // ===================================================== thêm / sửa / xóa
 
   private void validateInput(VoucherDTO dto, String currentId) {
     if (dto.getCode() == null || !dto.getCode().trim().matches("[A-Za-z0-9_-]{3,30}")) {
@@ -328,12 +303,6 @@ public class VoucherService {
     if (dto.getPerUserLimit() == null || dto.getPerUserLimit() <= 0) {
       throw new IllegalArgumentException("Số lần mỗi khách được dùng phải lớn hơn 0");
     }
-    if (dto.getStartAt() == null || dto.getEndAt() == null) {
-      throw new IllegalArgumentException("Phải chọn thời gian bắt đầu và kết thúc");
-    }
-    if (!dto.getEndAt().isAfter(dto.getStartAt())) {
-      throw new IllegalArgumentException("Thời gian kết thúc phải sau thời gian bắt đầu");
-    }
     String code = dto.getCode().trim().toUpperCase();
     boolean duplicated =
         currentId == null
@@ -358,17 +327,22 @@ public class VoucherService {
     v.setMinOrderValue(dto.getMinOrderValue() == null ? 0 : dto.getMinOrderValue());
     v.setUsageLimit(dto.getUsageLimit());
     v.setPerUserLimit(dto.getPerUserLimit());
-    v.setStartAt(dto.getStartAt());
-    v.setEndAt(dto.getEndAt());
-    if (dto.getStatus() != null) {
-      v.setStatus(dto.getStatus());
-    }
   }
 
+  /** Thêm voucher vào chương trình {@code programId}. */
   @Transactional
   public VoucherDTO create(VoucherDTO dto, String staffId) {
+    if (dto.getProgramId() == null || dto.getProgramId().isBlank()) {
+      throw new IllegalArgumentException("Hãy chọn chương trình khuyến mãi");
+    }
     validateInput(dto, null);
+    PromotionProgram program =
+        programRepository
+            .findById(dto.getProgramId())
+            .orElseThrow(
+                () -> new EntityNotFoundException("Chương trình khuyến mãi không tìm thấy"));
     Voucher voucher = new Voucher();
+    voucher.setProgram(program);
     apply(voucher, dto);
     voucher.setUsedCount(0);
     voucher.setCreatedAt(LocalDateTime.now());
@@ -398,28 +372,13 @@ public class VoucherService {
   }
 
   @Transactional
-  public VoucherDTO updateStatus(String id, Integer status) {
-    if (status == null || (status != 0 && status != 1)) {
-      throw new IllegalArgumentException("Trạng thái chỉ nhận 1 (bật) hoặc 0 (tạm dừng)");
-    }
-    Voucher voucher =
-        voucherRepository
-            .findById(id)
-            .orElseThrow(() -> new EntityNotFoundException("Voucher không tìm thấy"));
-    voucher.setStatus(status);
-    Voucher saved = voucherRepository.save(voucher);
-    cacheRegistry.invalidate(CacheNames.VOUCHERS);
-    return toDTO(saved);
-  }
-
-  @Transactional
   public void delete(String id) {
     if (!voucherRepository.existsById(id)) {
       throw new EntityNotFoundException("Voucher không tìm thấy");
     }
     if (usageRepository.existsByVoucher_Id(id)) {
       throw new IllegalStateException(
-          "Voucher đã được khách sử dụng nên không thể xóa, hãy chuyển sang tạm dừng");
+          "Voucher đã được khách sử dụng nên không thể xóa, hãy tạm dừng chương trình");
     }
     voucherRepository.deleteById(id);
     cacheRegistry.invalidate(CacheNames.VOUCHERS);

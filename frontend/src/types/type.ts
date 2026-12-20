@@ -375,16 +375,19 @@ export type DiscountType = "PERCENT" | "FIXED";
 export type PromotionScope = "ALL" | "CATEGORY" | "BOOK" | "ORDER";
 export type PromoState = "RUNNING" | "UPCOMING" | "ENDED" | "PAUSED" | "SOLD_OUT";
 
+/** Quy tắc giảm của chương trình: theo sản phẩm (ALL / CATEGORY / BOOK) hoặc theo hóa đơn (ORDER). */
 export interface Promotion {
   id: string;
-  code: string;
-  name: string;
-  description?: string | null;
+  programId: string;
+  programCode: string;
+  programName: string;
+  label: string; // ví dụ "Đơn từ 300.000đ giảm 20.000đ"
   discountType: DiscountType;
   discountValue: number;
   maxDiscount?: number | null;
   minOrderValue?: number; // giá trị đơn tối thiểu (khuyến mãi theo hóa đơn)
   scope: PromotionScope;
+  // thời gian, trạng thái của chương trình
   startAt: string;
   endAt: string;
   status: number;
@@ -395,25 +398,42 @@ export interface Promotion {
   bookTitles: string[];
   createdByName?: string | null;
   createdAt?: string;
+}
+
+/** Chương trình khuyến mãi gồm 3 phần: giảm theo sản phẩm, giảm theo hóa đơn, voucher. */
+export interface PromotionProgram {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+  startAt: string;
+  endAt: string;
+  status: number;
+  state: PromoState;
+  createdByName?: string | null;
+  createdAt?: string;
+  productRuleCount: number;
+  orderRuleCount: number;
+  voucherCount: number;
   orderCount: number;
-  quantity: number;
   discountTotal: number;
   revenue: number;
 }
 
-export interface PromotionDetail {
-  promotion: Promotion;
+export interface PromotionProgramDetail {
+  program: PromotionProgram;
+  productRules: Promotion[];
+  orderRules: Promotion[];
+  vouchers: Voucher[];
   books: {
     id: string;
     title: string;
-    image?: { image: string } | null;
     category?: string | null;
     price: number;
     ownDiscount: number;
     promotionDiscount: number;
     finalPrice: number;
     promotionWins: boolean;
-    stock: number;
   }[];
   orders: {
     orderId: string;
@@ -421,14 +441,17 @@ export interface PromotionDetail {
     createdAt: string;
     customer: string;
     status: number;
-    quantity: number;
+    parts: string[];
     discountAmount: number;
-    lineTotal: number;
+    total: number;
   }[];
 }
 
 export interface Voucher {
   id: string;
+  programId: string;
+  programCode: string;
+  programName: string;
   code: string;
   name: string;
   description?: string | null;

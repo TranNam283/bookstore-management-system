@@ -169,14 +169,13 @@ function Order() {
         search={<InputSearch inline placeholder="Tìm mã đơn, người nhận, email, SĐT" />}
       />
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_460px] gap-2">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(430px,2fr)_minmax(0,3fr)] gap-2">
         {/* MAIN: danh sách hóa đơn */}
         <div className="bg-white border border-gray-300 flex flex-col min-h-[300px]">
           <div className="overflow-auto max-h-[calc(100vh-260px)]">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>#</th>
                   <SortableTh field="orderCode" label="Mã đơn" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh field="createdAt" label="Ngày đặt" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
                   <SortableTh field="status" label="Trạng thái" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} />
@@ -185,12 +184,12 @@ function Order() {
               <tbody>
                 {isLoading && orders.length === 0 ? (
                   <tr>
-                    <td colSpan={4}>
+                    <td colSpan={3}>
                       <Loading height={60} size={40} color="black" thickness={2} />
                     </td>
                   </tr>
                 ) : orders.length > 0 ? (
-                  orders.map((order, index) => (
+                  orders.map((order) => (
                     <tr
                       key={order.id}
                       ref={(el) => {
@@ -199,7 +198,6 @@ function Order() {
                       onClick={() => select(order.id)}
                       className={`cursor-pointer ${selected?.id === order.id ? "is-selected" : ""}`}
                     >
-                      <td className="text-gray-400">{(page - 1) * limit + index + 1}</td>
                       <td className="font-semibold">{order.orderCode}</td>
                       <td>{formatDateTime(order.createdAt)}</td>
                       <td>
@@ -214,7 +212,7 @@ function Order() {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={4} className="text-center text-gray-500 py-6">
+                    <td colSpan={3} className="text-center text-gray-500 py-6">
                       Không có hóa đơn phù hợp
                     </td>
                   </tr>
@@ -223,7 +221,7 @@ function Order() {
               {orders.length > 0 && (
                 <tfoot>
                   <tr>
-                    <td colSpan={3}>Tổng {formatNumber(summary.count)} hóa đơn (theo bộ lọc)</td>
+                    <td colSpan={2}>Tổng {formatNumber(summary.count)} hóa đơn (theo bộ lọc)</td>
                     <td></td>
                   </tr>
                 </tfoot>
@@ -339,6 +337,8 @@ function Order() {
               <div className="grid grid-cols-[110px_1fr] gap-y-[3px] border-t border-gray-200 pt-2">
                 <span className="text-gray-500">Ngày đặt</span>
                 <span>{formatDateTime(selected.createdAt)}</span>
+                <span className="text-gray-500">Số lượng</span>
+                <span>{formatNumber(selected.totalQuantity)} cuốn</span>
                 <span className="text-gray-500">Người nhận</span>
                 <span>
                   {selected.fullname} – {selected.phone}

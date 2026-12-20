@@ -161,7 +161,8 @@ public class OrderService {
         detail.getLineTotal() != null ? detail.getLineTotal() : qty * (price - discount));
     if (detail.getPromotion() != null) {
       dto.setPromotionId(detail.getPromotion().getId());
-      dto.setPromotionName(detail.getPromotion().getName());
+      // tên chương trình khuyến mãi chứa quy tắc
+      dto.setPromotionName(PromotionService.displayName(detail.getPromotion()));
     }
 
     return dto;
@@ -184,7 +185,7 @@ public class OrderService {
     dto.setOrderDiscount(order.getOrderDiscount() == null ? 0 : order.getOrderDiscount());
     if (order.getOrderPromotion() != null) {
       dto.setOrderPromotionId(order.getOrderPromotion().getId());
-      dto.setOrderPromotionName(order.getOrderPromotion().getName());
+      dto.setOrderPromotionName(PromotionService.displayName(order.getOrderPromotion()));
     }
     dto.setVoucherCode(order.getVoucherCode());
     dto.setVoucherDiscount(order.getVoucherDiscount() == null ? 0 : order.getVoucherDiscount());

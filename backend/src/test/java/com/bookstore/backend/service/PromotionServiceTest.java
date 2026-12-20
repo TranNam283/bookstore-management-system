@@ -13,15 +13,19 @@ import com.bookstore.backend.dto.PromotionDTO;
 import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Category;
 import com.bookstore.backend.entities.Promotion;
+import com.bookstore.backend.entities.PromotionProgram;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CategoryRepository;
 import com.bookstore.backend.repository.OrderDetailRepository;
 import com.bookstore.backend.repository.OrderRepository;
+import com.bookstore.backend.repository.PromotionProgramRepository;
 import com.bookstore.backend.repository.PromotionRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.service.PromotionService.AppliedDiscount;
+import jakarta.persistence.EntityNotFoundException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +42,7 @@ class PromotionServiceTest {
   private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 10, 10, 0);
 
   @Mock private PromotionRepository promotionRepository;
+  @Mock private PromotionProgramRepository programRepository;
   @Mock private CategoryRepository categoryRepository;
   @Mock private BookRepository bookRepository;
   @Mock private OrderDetailRepository orderDetailRepository;
@@ -58,17 +63,23 @@ class PromotionServiceTest {
       LocalDateTime start,
       LocalDateTime end,
       int status) {
+    // mỗi quy tắc thuộc 1 chương trình; thời gian, trạng thái lấy theo chương trình
+    PromotionProgram program =
+        PromotionProgram.builder()
+            .id("g-" + id)
+            .code(id.toUpperCase())
+            .name("KM " + id)
+            .startAt(start)
+            .endAt(end)
+            .status(status)
+            .build();
     return Promotion.builder()
         .id(id)
-        .code(id.toUpperCase())
-        .name("KM " + id)
+        .program(program)
         .discountType(type)
         .discountValue(value)
         .maxDiscount(max)
         .scope(scope)
-        .startAt(start)
-        .endAt(end)
-        .status(status)
         .build();
   }
 
@@ -104,6 +115,7 @@ class PromotionServiceTest {
     promotionService =
         new PromotionService(
             promotionRepository,
+            programRepository,
             categoryRepository,
             bookRepository,
             orderDetailRepository,
@@ -144,6 +156,7 @@ class PromotionServiceTest {
     AppliedDiscount novelBook = promotionService.discountFor("b-y", novel.getId(), 400000, 0);
     assertEquals(50000, novelBook.discount());
     assertEquals("p-novel", novelBook.promotionId());
+    assertEquals("KM p-novel", novelBook.promotionName()); // tên chương trình hiện ở hóa đơn
 
     // Harry Potter (tiểu thuyết) 150.000: 20% = 30.000 vs giảm cố định 40.000 -> 40.000
     AppliedDiscount hpBook = promotionService.discountFor("b-hp", novel.getId(), 150000, 0);
@@ -163,6 +176,7 @@ class PromotionServiceTest {
     AppliedDiscount d300 = promotionService.orderDiscountFor(300000);
     assertEquals(20000, d300.discount());
     assertEquals("p-o300", d300.promotionId());
+    assertEquals("KM p-o300 - Đơn từ 300.000đ giảm 20.000đ", d300.promotionName());
     // 600.000: cố định 20.000 vs 5% = 30.000 -> 30.000
     AppliedDiscount d600 = promotionService.orderDiscountFor(600000);
     assertEquals(30000, d600.discount());
@@ -178,14 +192,11 @@ class PromotionServiceTest {
   void create_shouldRequireMinOrderValueForOrderScope() {
     PromotionDTO dto =
         PromotionDTO.builder()
-            .code("HD-TEST")
-            .name("Test")
+            .programId("g-p-all")
             .discountType("FIXED")
             .discountValue(10000.0)
             .scope("ORDER")
             .minOrderValue(-1.0)
-            .startAt(NOW)
-            .endAt(NOW.plusDays(1))
             .build();
     assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
   }
@@ -194,14 +205,11 @@ class PromotionServiceTest {
   void create_shouldRejectFixedOrderDiscountNotBelowMinOrderValue() {
     PromotionDTO dto =
         PromotionDTO.builder()
-            .code("HD-TEST")
-            .name("Test")
+            .programId("g-p-all")
             .discountType("FIXED")
             .discountValue(50000.0)
             .scope("ORDER")
             .minOrderValue(50000.0)
-            .startAt(NOW)
-            .endAt(NOW.plusDays(1))
             .build();
     assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
   }
@@ -223,28 +231,52 @@ class PromotionServiceTest {
   @Test
   void create_shouldValidateInput() {
     PromotionDTO dto =
-        PromotionDTO.builder()
-            .code("KM-TEST")
-            .name("Test")
-            .discountType("PERCENT")
-            .discountValue(120.0)
-            .scope("ALL")
-            .startAt(NOW)
-            .endAt(NOW.plusDays(1))
-            .build();
+        PromotionDTO.builder().discountType("PERCENT").discountValue(10.0).scope("ALL").build();
+    // chưa chọn chương trình chứa quy tắc
+    assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
+
+    dto.setProgramId("g-p-all");
+    dto.setDiscountValue(120.0); // quá 100%
     assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
 
     dto.setDiscountValue(10.0);
     dto.setScope("CATEGORY"); // chưa chọn thể loại
     assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
 
-    dto.setScope("ALL");
-    dto.setEndAt(NOW.minusDays(1)); // kết thúc trước khi bắt đầu
-    assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
+    dto.setScope("ALL"); // chương trình không tồn tại
+    when(programRepository.findById("g-p-all")).thenReturn(Optional.empty());
+    assertThrows(EntityNotFoundException.class, () -> promotionService.create(dto, null));
+  }
 
-    dto.setEndAt(NOW.plusDays(1));
-    when(promotionRepository.existsByCode("KM-TEST")).thenReturn(true); // trùng mã
-    assertThrows(IllegalArgumentException.class, () -> promotionService.create(dto, null));
+  // Thêm quy tắc vào chương trình: lưu kèm chương trình, mô tả mức giảm tự sinh
+  @Test
+  void create_shouldAttachRuleToProgram() {
+    PromotionProgram program =
+        PromotionProgram.builder()
+            .id("g-tet")
+            .code("KM-TET")
+            .name("Tết")
+            .startAt(NOW)
+            .endAt(NOW.plusDays(9))
+            .status(1)
+            .build();
+    when(programRepository.findById("g-tet")).thenReturn(Optional.of(program));
+    when(promotionRepository.save(any(Promotion.class))).thenAnswer(i -> i.getArgument(0));
+    PromotionDTO saved =
+        promotionService.create(
+            PromotionDTO.builder()
+                .programId("g-tet")
+                .discountType("PERCENT")
+                .discountValue(5.0)
+                .maxDiscount(50000.0)
+                .scope("ORDER")
+                .minOrderValue(500000.0)
+                .build(),
+            null);
+    assertEquals("g-tet", saved.getProgramId());
+    assertEquals("Tết", saved.getProgramName());
+    assertEquals("Đơn từ 500.000đ giảm 5% (tối đa 50.000đ)", saved.getLabel());
+    assertEquals(NOW.plusDays(9), saved.getEndAt()); // thời gian theo chương trình
   }
 
   // Chương trình đã áp vào hóa đơn thì không được xóa

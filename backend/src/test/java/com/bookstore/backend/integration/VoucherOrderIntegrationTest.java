@@ -11,12 +11,14 @@ import com.bookstore.backend.entities.Author;
 import com.bookstore.backend.entities.Book;
 import com.bookstore.backend.entities.Category;
 import com.bookstore.backend.entities.Promotion;
+import com.bookstore.backend.entities.PromotionProgram;
 import com.bookstore.backend.entities.Publisher;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.entities.Voucher;
 import com.bookstore.backend.repository.AuthorRepository;
 import com.bookstore.backend.repository.BookRepository;
 import com.bookstore.backend.repository.CategoryRepository;
+import com.bookstore.backend.repository.PromotionProgramRepository;
 import com.bookstore.backend.repository.PromotionRepository;
 import com.bookstore.backend.repository.PublisherRepository;
 import com.bookstore.backend.repository.UserRepository;
@@ -61,6 +63,7 @@ class VoucherOrderIntegrationTest {
   @Autowired private AuthorRepository authorRepository;
   @Autowired private PublisherRepository publisherRepository;
   @Autowired private BookRepository bookRepository;
+  @Autowired private PromotionProgramRepository programRepository;
   @Autowired private PromotionRepository promotionRepository;
   @Autowired private VoucherRepository voucherRepository;
   @Autowired private VoucherUsageRepository voucherUsageRepository;
@@ -122,23 +125,30 @@ class VoucherOrderIntegrationTest {
                 .createdAt(LocalDateTime.now())
                 .build());
 
-    // chương trình khuyến mãi đang chạy: giảm 10% mọi sách
+    // chương trình khuyến mãi đang chạy gồm: giảm 10% mọi sách + voucher V50
+    PromotionProgram program =
+        programRepository.save(
+            PromotionProgram.builder()
+                .code("KM-TEST")
+                .name("KM test")
+                .startAt(LocalDateTime.now().minusDays(1))
+                .endAt(LocalDateTime.now().plusDays(1))
+                .status(1)
+                .createdAt(LocalDateTime.now())
+                .build());
     promotionRepository.save(
         Promotion.builder()
-            .code("KM-TEST")
-            .name("KM test")
+            .program(program)
             .discountType("PERCENT")
             .discountValue(10.0)
             .scope("ALL")
-            .startAt(LocalDateTime.now().minusDays(1))
-            .endAt(LocalDateTime.now().plusDays(1))
-            .status(1)
             .categories(List.of())
             .books(List.of())
             .build());
     voucher =
         voucherRepository.save(
             Voucher.builder()
+                .program(program)
                 .code("V50")
                 .name("Giam 50")
                 .discountType("FIXED")
@@ -147,9 +157,6 @@ class VoucherOrderIntegrationTest {
                 .usageLimit(5)
                 .usedCount(0)
                 .perUserLimit(1)
-                .startAt(LocalDateTime.now().minusDays(1))
-                .endAt(LocalDateTime.now().plusDays(1))
-                .status(1)
                 .build());
     cacheRegistry.invalidateAll();
   }

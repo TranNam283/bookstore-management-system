@@ -10,9 +10,11 @@ import static org.mockito.Mockito.when;
 
 import com.bookstore.backend.cache.DataCacheRegistry;
 import com.bookstore.backend.entities.Order;
+import com.bookstore.backend.entities.PromotionProgram;
 import com.bookstore.backend.entities.User;
 import com.bookstore.backend.entities.Voucher;
 import com.bookstore.backend.entities.VoucherUsage;
+import com.bookstore.backend.repository.PromotionProgramRepository;
 import com.bookstore.backend.repository.UserRepository;
 import com.bookstore.backend.repository.VoucherRepository;
 import com.bookstore.backend.repository.VoucherUsageRepository;
@@ -37,13 +39,25 @@ class VoucherServiceTest {
 
   @Mock private VoucherRepository voucherRepository;
   @Mock private VoucherUsageRepository usageRepository;
+  @Mock private PromotionProgramRepository programRepository;
   @Mock private UserRepository userRepository;
 
   private VoucherService voucherService;
   private Voucher sale50k;
 
   private static Voucher voucher(String code, String type, double value, Double max, double min) {
+    // thời gian, trạng thái lấy theo chương trình chứa voucher
+    PromotionProgram program =
+        PromotionProgram.builder()
+            .id("g-" + code)
+            .code("CT-" + code)
+            .name("Chương trình " + code)
+            .startAt(NOW.minusDays(1))
+            .endAt(NOW.plusDays(1))
+            .status(1)
+            .build();
     return Voucher.builder()
+        .program(program)
         .id("v-" + code)
         .code(code)
         .name(code)
@@ -54,9 +68,6 @@ class VoucherServiceTest {
         .usageLimit(10)
         .usedCount(0)
         .perUserLimit(1)
-        .startAt(NOW.minusDays(1))
-        .endAt(NOW.plusDays(1))
-        .status(1)
         .build();
   }
 
@@ -68,7 +79,11 @@ class VoucherServiceTest {
     when(usageRepository.findAllByOrderByUsedAtDesc()).thenReturn(List.of());
     voucherService =
         new VoucherService(
-            voucherRepository, usageRepository, userRepository, new DataCacheRegistry()) {
+            voucherRepository,
+            usageRepository,
+            programRepository,
+            userRepository,
+            new DataCacheRegistry()) {
           @Override
           protected LocalDateTime now() {
             return NOW;
@@ -126,17 +141,17 @@ class VoucherServiceTest {
                 () -> voucherService.validate("SALE50K", "u2", 400000))
             .getMessage());
 
-    // hết hạn / tạm dừng
+    // chương trình hết hạn / tạm dừng
     sale50k.setUsedCount(0);
-    sale50k.setEndAt(NOW.minusMinutes(1));
+    sale50k.getProgram().setEndAt(NOW.minusMinutes(1));
     assertEquals(
         "Mã giảm giá đã hết hạn",
         assertThrows(
                 IllegalArgumentException.class,
                 () -> voucherService.validate("SALE50K", "u2", 400000))
             .getMessage());
-    sale50k.setEndAt(NOW.plusDays(1));
-    sale50k.setStatus(0);
+    sale50k.getProgram().setEndAt(NOW.plusDays(1));
+    sale50k.getProgram().setStatus(0);
     assertEquals(
         "Mã giảm giá đang tạm dừng",
         assertThrows(

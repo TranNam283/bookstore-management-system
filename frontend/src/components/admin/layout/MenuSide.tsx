@@ -48,16 +48,8 @@ function MenuSide({ menuOpen, onToggleMenu }: Props) {
       items: [
         { icon: <RiShoppingBag4Line size={19} />, label: "Hóa đơn", path: "/admin/orders" },
         { icon: <AiOutlineCreditCard size={19} />, label: "Thanh toán", path: "/admin/payments" },
-        {
-          icon: <TbRosetteDiscount size={19} />,
-          label: "Khuyến mãi",
-          key: "promo",
-          children: [
-            { label: "Theo sản phẩm", path: "/admin/promotions" },
-            { label: "Theo hóa đơn", path: "/admin/order-promotions" },
-            { label: "Voucher", path: "/admin/vouchers" },
-          ],
-        },
+        // 1 trang: mỗi chương trình gồm giảm theo sản phẩm, theo hóa đơn và voucher
+        { icon: <TbRosetteDiscount size={19} />, label: "Khuyến mãi", path: "/admin/promotions" },
       ],
     },
     {
